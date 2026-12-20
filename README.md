@@ -59,6 +59,10 @@ and `tests/poses.py` compares the estimated camera path with the real one. `test
 Visits are counted anonymously with [GoatCounter](https://www.goatcounter.com/), without cookies. Videos, photos and
 rooms are never sent.
 
+## Feedback and ideas
+
+Something broken, or a feature you would like? [Open an issue](https://github.com/SebastienPaviot/room3d/issues/new/choose). You need a free GitHub account, and issues are public.
+
 ## Third-party components
 
 Their licenses are in `vendor/*/LICENSE` and `models/LICENSE`.
