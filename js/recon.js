@@ -160,6 +160,9 @@ export function useful(pano) {
 //   depth: Float32Array; K: { fx, fy, cx, cy } on that grid; rgba: dw*dh image
 //   E: world-to-camera matrix [R|t], 12 numbers by rows (not needed for a single view)
 export function reconstruct({ views, dw, dh }) {
+  // Camera pixels are square, but in portrait the model gives two different focal lengths.
+  // The one measured along the short side is the accurate one.
+  for (const { K } of views) { if (dw < dh) K.fy = K.fx; else K.fx = K.fy; }
   const n = dw * dh, N = n * views.length, many = views.length > 1, warnings = [];
   const med = median(views.flatMap(v => thin(v.depth, 5000 / views.length)));
   const segments = [], seg = new Int32Array(N).fill(-1), P = new Array(N), good = new Uint8Array(N);
@@ -264,7 +267,11 @@ export function reconstruct({ views, dw, dh }) {
     const r = s.rect; found.push({ s, p, ids, box: rect(p, 0, .05), left: r[0] < .008, right: r[2] > .992, cropped: r[0] < .008 || r[2] > .992 || r[3] > .992 });
   }
   const objects = [];
-  for (const g of group(found)) {
+  for (let g of group(found)) {
+    if (g[0].s.kind === 'table') {
+      // Scraps of floor or wall sometimes pass for a table: trust the largest piece, and drop those at another height.
+      const height = o => quantile(o.p.map(q => q[1]), .75), main = g.reduce((a, o) => o.ids.length * o.s.score > a.ids.length * a.s.score ? o : a), h = height(main); g = g.filter(o => Math.abs(height(o) - h) < .2);
+    }
     // A single weak detection in a whole video is usually a mistake.
     if (views.length >= 5 && g.length < 2 && !(g[0].s.score > .9 && g[0].s.area > .03)) continue;
     const whole = g.filter(o => !o.cropped), use = whole.length && !LONG.has(g[0].s.kind) ? whole : g;
@@ -444,7 +451,7 @@ function grow(lo, hi, [, min, max], camSide) {
 // Outline of an item from one set of points per view. Views never line up perfectly, so merging all the points
 // would make the item too big: with several complete views, take the median of their outlines.
 function outline(sets, whole, free, q) {
-  const all = sets.flat(), r = free ? minRect(all, q) : rect(all, 0, q), each = sets.filter(s => s.length > 60);
+  const all = sets.flat(), r = free ? minRect(all, q) : rect(all, 0, q), most = Math.max(...sets.map(s => s.length)), each = sets.filter(s => s.length > 60 && s.length > .4 * most);   // not the scraps
   if (!whole || each.length < 2) return r;
   const rs = each.map(s => rect(s, r.angle, q)); for (const k of ['a0', 'a1', 'b0', 'b1']) r[k] = median2(rs.map(v => v[k])); return r;
 }
@@ -512,11 +519,14 @@ function fitObject(type, sets, walls, onPlane, cam, whole) {
 }
 
 // Two detections of the same item: keep the one seen most often. Real chairs are never closer than 40 cm.
+const SEAT = new Set(['couch', 'bed']);
 function dedupe(list) {
   list.sort((a, b) => b.views - a.views || b.score - a.score);
   for (let i = 0; i < list.length; i++) for (let j = list.length - 1; j > i; j--) {
     const a = list[i], b = list[j];
-    if (a.type === b.type && Math.hypot(a.x - b.x, a.z - b.z) < (a.type === 'chair' ? .4 : .35 * Math.min(a.w, b.w))) list.splice(j, 1);
+    // A sofa can pass for a bed in one picture: these two never share the same place.
+    const alike = a.type === b.type || (SEAT.has(a.type) && SEAT.has(b.type));
+    if (alike && Math.hypot(a.x - b.x, a.z - b.z) < (a.type === 'chair' ? .4 : (a.type === b.type ? .35 : .6) * Math.min(a.w, b.w))) list.splice(j, 1);
   }
 }
 

@@ -129,14 +129,28 @@ function sharpness(bitmap) {
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = (y * w + x) * 4 + 1, l = 4 * p[i] - p[i - 4] - p[i + 4] - p[i - 4 * w] - p[i + 4 * w]; s += l * l; }
   return s;
 }
+const slotOf = (f, t0, span, n) => Math.min(n - 1, Math.floor((f.time - t0) / span * n));
 async function finish() {
   if (!kept.length) throw new Error('Nothing was recorded. Film for a few seconds.');
-  const good = kept.filter(f => useful(f.pano)), pool = good.length >= 3 ? good : kept;
+  kept.sort((a, b) => a.time - b.time);
   // An upright phone sees a narrower slice of the room: it takes more views for them to overlap.
   const MAX_VIEWS = kept[0].bitmap.height > kept[0].bitmap.width ? 12 : 8;
+  // Live detection only looks at some of the pictures. Complete it: first over the whole recording,
+  // then over the part that shows more than bare walls.
+  const short = sessions.seg?.ep === 'webgpu' ? LIVE_GPU : LIVE_CPU, live = kept.filter(f => f.pano).length, fine = f => f.pano && useful(f.pano);
+  for (const pass of [0, 1]) {
+    const part = pass ? kept.filter(fine) : kept; if (part.length < 2) break;
+    const from = part[0].time, to = part.at(-1).time, missing = [];
+    for (let b = 0; b < MAX_VIEWS; b++) {
+      const here = kept.filter(f => f.time >= from && f.time <= to && slotOf(f, from, Math.max(1e-3, to - from), MAX_VIEWS) === b), left = here.filter(f => !f.pano);
+      if (left.length && !here.some(pass ? fine : f => f.pano)) missing.push(left.reduce((a, f) => f.sharp > a.sharp ? f : a));
+    }
+    for (const [i, f] of missing.entries()) { say('Recognizing the remaining objects', i / missing.length); f.pano = (await segment(f.bitmap, short, 'quiet')).pano; }
+  }
+  const known = kept.filter(f => f.pano), good = known.filter(fine), pool = good.length >= 3 ? good : known;
   // The sharpest picture in each time slot, so that the views cover the whole sweep.
   const t0 = pool[0].time, span = Math.max(1e-3, pool.at(-1).time - t0), slots = new Map();
-  for (const f of pool) { const b = Math.min(MAX_VIEWS - 1, Math.floor((f.time - t0) / span * MAX_VIEWS)); if (!slots.has(b) || slots.get(b).sharp < f.sharp) slots.set(b, f); }
+  for (const f of pool) { const b = slotOf(f, t0, span, MAX_VIEWS); if (!slots.has(b) || slots.get(b).sharp < f.sharp) slots.set(b, f); }
   let frames = [...slots.keys()].sort((a, b) => a - b).map(b => slots.get(b)), r;
   try { r = await build(frames); }
   catch (e) {
@@ -146,7 +160,7 @@ async function finish() {
     frames = frames.filter((_, i) => i % 2 === 0); r = await build(frames);
   }
   const b = frames[r.best].bitmap, c = new OffscreenCanvas(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0);
-  r.picture = await c.convertToBlob({ type: 'image/jpeg', quality: .85 }); clear(); return r;
+  r.picture = await c.convertToBlob({ type: 'image/jpeg', quality: .85 }); r.scene.debug.kept = { saved: kept.length, live, after: known.length - live, useful: good.length, views: frames.map(f => ({ time: +(f.time - kept[0].time).toFixed(1), sees: f.pano.segments.map(s => `${s.kind} ${Math.round(s.area * 100)}%`).join(', ') })), ep: sessions.seg?.ep }; clear(); return r;
 }
 function clear() { for (const f of kept) f.bitmap.close(); kept = []; }
 
@@ -159,6 +173,7 @@ async function handle(data) {
     if (type === 'photo') { const { scene } = await photo(data.bitmap); data.bitmap.close(); postMessage({ type: 'done', id, scene }); }
     else if (type === 'warm') { await session('seg', 'Recognizing objects', true); postMessage({ type: 'warm', id }); fetchModel(MODELS.depth, 'quiet').catch(() => {}); }
     else if (type === 'live') { const r = await live(data); if (!data.keep) data.bitmap.close(); postMessage({ type: 'live', id, ...r }, [r.kinds.buffer]); }
+    else if (type === 'frame') kept.push({ bitmap: data.bitmap, pano: null, time: data.time, sharp: sharpness(data.bitmap) });
     else if (type === 'clear') clear();
     else if (type === 'finish') { const { scene, picture } = await finish(); postMessage({ type: 'done', id, scene, picture }); }
   } catch (e) { console.error(e); postMessage({ type: 'error', id, message: e.message || String(e) }); }

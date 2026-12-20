@@ -1,6 +1,6 @@
 // Filming screen: live detection drawn over the camera picture, and a 15 second recording.
 const $ = id => document.getElementById(id);
-const SECONDS = 15, MIN_SECONDS = 4, FILE_STEPS = 14;
+const SECONDS = 15, MIN_SECONDS = 4, FILE_STEPS = 14, EVERY = .5;
 const LOOK = {
   wall: ['Wall', 60, 120, 255], floor: ['Floor', 255, 176, 32], ceiling: ['Ceiling', 170, 185, 200], door: ['Door', 190, 90, 255], window: ['Window', 40, 215, 235],
   chair: ['Chair', 255, 84, 84], table: ['Table', 60, 220, 120], couch: ['Sofa', 255, 110, 190], bed: ['Bed', 255, 110, 190], cabinet: ['Cabinet', 240, 230, 70], shelf: ['Shelf', 240, 230, 70],
@@ -30,7 +30,7 @@ class Tracker {
 export function film({ file, send, done, cancel, fail }) {
   const dialog = $('film'), video = $('video'), canvas = $('overlay'), g = canvas.getContext('2d'), record = $('record');
   const small = document.createElement('canvas'), sg = small.getContext('2d', { willReadFrequently: true }), tint = document.createElement('canvas'), tg = tint.getContext('2d'), grab = document.createElement('canvas');
-  let stream = null, open = true, ready = false, warm = false, recording = false, t0 = 0, shown = null, pending = null, result = null, waiter = null, speed = 0, last = null, kept = 0;
+  let stream = null, open = true, ready = false, warm = false, recording = false, recorded = false, saved = 0, t0 = 0, shown = null, pending = null, result = null, waiter = null, speed = 0, last = null;
   const hint = (text, warn) => { $('hint').textContent = text; $('hint').classList.toggle('warn', !!warn); };
   const ask = (m, transfer) => new Promise(r => { waiter = r; send(m, transfer); });
 
@@ -38,11 +38,16 @@ export function film({ file, send, done, cancel, fail }) {
     const h = Math.max(8, Math.round(GW * video.videoHeight / video.videoWidth)); if (small.width !== GW || small.height !== h) { small.width = GW; small.height = h; }
     sg.drawImage(video, 0, 0, GW, h); const d = sg.getImageData(0, 0, GW, h).data, out = new Uint8Array(GW * h); for (let i = 0; i < out.length; i++) out[i] = (d[i * 4] + 2 * d[i * 4 + 1] + d[i * 4 + 2]) >> 2; return { out, h };
   }
-  async function detect(keep, time) {
+  function snap() {
     const k = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight)); grab.width = Math.round(video.videoWidth * k); grab.height = Math.round(video.videoHeight * k);
-    grab.getContext('2d').drawImage(video, 0, 0, grab.width, grab.height); const s = gray(); pending = new Tracker(s.out, s.h);
-    const bitmap = await createImageBitmap(grab), r = await ask({ type: 'live', bitmap, keep, time }, [bitmap]); if (!open) return;
-    result = r; shown = pending; pending = null; kept = r.kept; paintTint(r);
+    grab.getContext('2d').drawImage(video, 0, 0, grab.width, grab.height); return createImageBitmap(grab);
+  }
+  // While recording, pictures are saved at a steady pace, however slow the detection is.
+  async function save(time) { const bitmap = await snap(); if (open) send({ type: 'frame', bitmap, time }, [bitmap]); else bitmap.close(); }
+  async function detect(keep, time) {
+    const taken = snap(), s = gray(); pending = new Tracker(s.out, s.h);
+    const bitmap = await taken, r = await ask({ type: 'live', bitmap, keep, time }, [bitmap]); if (!open) return;
+    result = r; shown = pending; pending = null; paintTint(r);
     const count = {}; for (const i of r.items) if (LOOK[i.kind]) count[i.kind] = (count[i.kind] || 0) + 1;
     $('found').textContent = Object.keys(LOOK).filter(k => count[k]).map(k => SURFACES.has(k) || count[k] === 1 ? LOOK[k][0] : `${LOOK[k][0]} ×${count[k]}`).join(', ');
   }
@@ -88,7 +93,7 @@ export function film({ file, send, done, cancel, fail }) {
     if (recording) {
       const s = (performance.now() - t0) / 1000; $('clock').textContent = `${Math.max(0, Math.ceil(SECONDS - s))} s`; $('ring').style.strokeDasharray = `${Math.min(100, s / SECONDS * 100)} 100`;
       speed > .55 ? hint('Turn more slowly', true) : hint(s < 5 ? 'Turn slowly, keep the floor in view' : s < 10 ? 'Keep turning, show every wall' : 'Almost done');
-      if (s >= SECONDS) recording = false;
+      if (s >= SECONDS) recording = false; else if (s >= saved * EVERY) { saved = Math.floor(s / EVERY) + 1; save(performance.now() / 1000); }
     }
   }
   function close() {
@@ -107,15 +112,14 @@ export function film({ file, send, done, cancel, fail }) {
     video.srcObject = stream; await video.play(); draw(); await ask({ type: 'warm' }); if (!open) return;
     hint('Starting detection'); warm = true; await detect(false, 0); if (!open) return;
     ready = true; record.disabled = false; hint('Stand where you can see most of the room, then press the red button');
-    let was = false;
     while (open) {
       const on = recording; await detect(on, performance.now() / 1000);
-      if (was && !recording && open) { if (kept) return finish(); was = false; continue; } was = on || recording;
+      if (recorded && !recording && open) return finish();
     }
   }
   record.onclick = () => {
     if (!ready) return;
-    if (!recording) { send({ type: 'clear' }); kept = 0; recording = true; t0 = performance.now(); record.classList.add('on'); record.setAttribute('aria-label', 'Stop filming'); }
+    if (!recording) { send({ type: 'clear' }); recorded = recording = true; saved = 0; t0 = performance.now(); record.classList.add('on'); record.setAttribute('aria-label', 'Stop filming'); }
     else if (performance.now() - t0 > MIN_SECONDS * 1000) recording = false;
   };
   // A video file is read step by step, so the result does not depend on the speed of the device.

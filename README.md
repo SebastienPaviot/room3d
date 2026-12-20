@@ -20,6 +20,8 @@ WebGPU, the model cache and multi-core computing: full speed requires `https://`
 
 1. **Live recognition** (`js/film.js`, `js/worker.js`): DETR panoptic outlines the walls, floor, ceiling, doors,
    windows and furniture, one picture after another. Between two detections the outlines follow the camera movement.
+   Pictures are saved twice a second whatever the speed of the device, and those the live detection had no time
+   for are recognized after filming.
 2. **Depth and camera path**: the sharpest pictures of the sweep (8 in landscape, 12 in portrait) go together through
    Depth Anything 3 Small, which estimates depth, field of view and camera poses.
 3. **Geometry** (`js/recon.js`, no dependencies): the floor gives the vertical, the walls give the axes,
