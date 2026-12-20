@@ -31,9 +31,12 @@ WebGPU, the model cache and multi-core computing: full speed requires `https://`
 4. **Scale**: the AI gives no meters. They are inferred from usual sizes (door, ceiling, table…),
    then the user corrects them with one real measurement.
 5. **Display** (`js/build.js`, `js/app.js`): generic Three.js furniture and `.glb` export.
+6. **Saved rooms** (`js/store.js`): every change is saved in the browser (IndexedDB), with a small picture of the room.
 
 ## Limitations
 
+- Rooms stay in one browser on one device. Clearing its data deletes them, and Safari may do so after a week without
+  a visit.
 - Dimensions are estimates until you enter one real measurement. On the synthetic sample they can be about 20% off.
 - Anything never filmed is not reconstructed, and unseen walls are assumed. Film about half a turn, floor in view.
 - An item mostly hidden behind another can be misplaced by up to a meter.

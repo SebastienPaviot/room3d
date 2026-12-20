@@ -58,10 +58,9 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
       <button type="button" class="button quiet" id="demo">Try the sample video</button>
     </div>
     <p id="error" role="alert" hidden></p>
-    <p class="private">Your video stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
-    <p class="example">The room shown here was rebuilt from the sample video. Drag it to look around.</p>
-
     <div id="result">
+      <label class="sr" for="name">Room name</label><input id="name" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+      <p id="saved" role="status"></p>
       <p id="dims"></p><p id="area"></p>
       <p id="warn" hidden></p>
 
@@ -86,6 +85,15 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
       <h2>Export</h2>
       <div class="row"><button type="button" class="button" id="glb">.glb model</button><button type="button" class="button" id="png">.png image</button></div>
     </div>
+
+    <section id="rooms" aria-labelledby="rooms-title" hidden>
+      <h2 id="rooms-title">My rooms</h2>
+      <ul id="room-list"></ul>
+      <p class="kept">Rooms are saved in this browser only. Clearing its data deletes them, and Safari may do so after a week without a visit.</p>
+      <button type="button" class="button" id="copy">Copy this room to try another layout</button>
+    </section>
+    <p class="private">Your video stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
+    <p class="example">The room shown here was rebuilt from the sample video. Drag it to look around.</p>
     <footer>
       Made by <a href="https://sebastienpaviot.github.io/">Sébastien Paviot</a>: see my <a href="https://sebastienpaviot.github.io/#projects">other projects</a> or the <a href="https://github.com/SebastienPaviot/room3d">source on GitHub</a>.
       Visits are counted anonymously with <a href="https://www.goatcounter.com/">GoatCounter</a>, no cookies.

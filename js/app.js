@@ -4,6 +4,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { furniture, shell } from './build.js';
 import { SIZES } from './recon.js';
 import { film } from './film.js';
+import { listRooms, readRoom, writeRoom, removeRoom, protect } from './store.js';
 
 const $ = id => document.getElementById(id);
 const NAMES = { chair: 'Chair', couch: 'Sofa', table: 'Table', bed: 'Bed', cabinet: 'Cabinet', shelf: 'Shelf', fridge: 'Fridge', oven: 'Oven', tv: 'Screen', toilet: 'Toilet', plant: 'Plant' };
@@ -91,10 +92,11 @@ function tags() {
   });
 }
 renderer.domElement.addEventListener('pointerdown', () => { touched = true; }, true);
-fetch('js/example.json').then(r => r.json()).then(s => {
-  if (S) return; S = s; S.example = {}; rebuild(); setMode('3d');
+let sample = null;
+function home() {
+  S = structuredClone(sample); S.example = {}; R = null; selected = null; touched = false; $('photo').removeAttribute('src'); rebuild(); setMode('3d');
   const c = controls.target, p = persp.position; Object.assign(S.example, { angle: Math.atan2(p.x - c.x, p.z - c.z), far: Math.hypot(p.x - c.x, p.z - c.z), y: p.y }); frame(0);
-}).catch(() => {});
+}
 
 // ---------- Selection and dragging ----------
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(); let drag = null;
@@ -107,9 +109,9 @@ renderer.domElement.addEventListener('pointerdown', e => {
 }, true);
 renderer.domElement.addEventListener('pointermove', e => {
   if (!drag) return; aim(e); if (!ray.ray.intersectPlane(ground, hit)) return; const o = drag.item, q = S.room;
-  o.x = Math.min(q.x1, Math.max(q.x0, hit.x + drag.dx)); o.z = Math.min(q.z1, Math.max(q.z0, hit.z + drag.dz)); groupOf(o).position.set(o.x, o.y || 0, o.z); showSelection();
+  drag.moved = true; o.x = Math.min(q.x1, Math.max(q.x0, hit.x + drag.dx)); o.z = Math.min(q.z1, Math.max(q.z0, hit.z + drag.dz)); groupOf(o).position.set(o.x, o.y || 0, o.z); showSelection();
 });
-for (const n of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(n, () => { if (drag) { drag = null; controls.enabled = mode !== 'photo'; } });
+for (const n of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(n, () => { if (drag) { if (drag.moved) keep(); drag = null; controls.enabled = mode !== 'photo'; } });
 
 function select(o) { selected = o; showSelection(); summary(); }
 function showSelection() {
@@ -117,14 +119,14 @@ function showSelection() {
   $('edit').hidden = !selected; dirty = true;
   if (selected && !$('edit').contains(document.activeElement)) { $('e-type').value = selected.type; for (const k of 'wdh') $(`e-${k}`).value = Math.round(selected[k] * 100); $('e-rot').value = Math.round(selected.rot * 180 / Math.PI); }
 }
-for (const k of 'wdh') $(`e-${k}`).addEventListener('change', e => { const v = +e.target.value / 100; if (selected && v >= .02 && v < 10) { selected[k] = v; rebuild(); } });
-$('e-rot').addEventListener('input', e => { if (selected) { selected.rot = +e.target.value * Math.PI / 180; groupOf(selected).rotation.y = selected.rot; showSelection(); } });
-$('e-type').addEventListener('change', e => { if (selected) { selected.type = e.target.value; rebuild(); } });
-$('e-del').addEventListener('click', () => { S.objects.splice(S.objects.indexOf(selected), 1); selected = null; rebuild(); });
+for (const k of 'wdh') $(`e-${k}`).addEventListener('change', e => { const v = +e.target.value / 100; if (selected && v >= .02 && v < 10) { selected[k] = v; rebuild(); keep(); } });
+$('e-rot').addEventListener('input', e => { if (selected) { selected.rot = +e.target.value * Math.PI / 180; groupOf(selected).rotation.y = selected.rot; showSelection(); keep(); } });
+$('e-type').addEventListener('change', e => { if (selected) { selected.type = e.target.value; rebuild(); keep(); } });
+$('e-del').addEventListener('click', () => { S.objects.splice(S.objects.indexOf(selected), 1); selected = null; rebuild(); keep(); });
 for (const id of ['e-type', 'add']) for (const [k, v] of Object.entries(NAMES)) $(id).append(new Option(v, k));
 $('add').addEventListener('change', e => {
   const t = e.target.value; e.target.value = ''; if (!t || !S) return; const q = S.room, z = SIZES[t];
-  const o = { type: t, x: (q.x0 + q.x1) / 2, z: (q.z0 + q.z1) / 2, y: t === 'tv' ? 1 : 0, rot: 0, w: z.w[0], d: z.d[0], h: z.h[0], color: null }; S.objects.push(o); selected = o; rebuild();
+  const o = { type: t, x: (q.x0 + q.x1) / 2, z: (q.z0 + q.z1) / 2, y: t === 'tv' ? 1 : 0, rot: 0, w: z.w[0], d: z.d[0], h: z.h[0], color: null }; S.objects.push(o); selected = o; rebuild(); keep();
 });
 
 // ---------- Summary and scale ----------
@@ -150,15 +152,79 @@ $('scale').addEventListener('submit', e => {
   e.preventDefault(); const r = refs()[$('ref').value || 0], k = +$('real').value / 100 / r.v; if (!(k > .2 && k < 5)) return;
   for (const n of Object.keys(S.room)) if (n !== 'h' || S.ceilingSeen) S.room[n] *= k;
   for (const o of S.openings) for (const n of ['a0', 'a1', 'y0', 'y1']) o[n] *= k; for (const o of S.objects) for (const n of ['x', 'y', 'z', 'w', 'd', 'h']) o[n] *= k;
-  S.camera.height *= k; S.camera.pos = S.camera.pos.map(v => v * k); $('real').blur(); rebuild(); setMode(mode);
+  S.camera.height *= k; S.camera.pos = S.camera.pos.map(v => v * k); $('real').blur(); rebuild(); setMode(mode); keep();
+});
+
+// ---------- Saved rooms ----------
+// Every change is saved on its own, in this browser only. R is the saved room on screen.
+let R = null, timer = 0, writing = Promise.resolve(), removed = null, unsaved = null;
+function saved(text, bad) { $('saved').textContent = text; $('saved').classList.toggle('bad', !!bad); }
+function keep() { if (!R) return; unsaved = R; R.updated = Date.now(); saved('Saving…'); clearTimeout(timer); timer = setTimeout(flush, 400); }
+function flush() {
+  if (!timer) return writing; clearTimeout(timer); timer = 0; const r = R, at = r.updated;
+  // One write at a time, so that an older version never lands after a newer one.
+  return writing = writing.then(() => writeRoom(r)).then(() => { if (unsaved === r && r.updated === at) { unsaved = null; spare(null); } if (R === r && !timer) saved('Saved in this browser'); return rooms(); })
+    .catch(() => { if (R === r) saved('This browser can’t save the room. Export it before you close the page.', true); });
+}
+// A closing page cuts off the write in progress. This small copy is written at once, and picked up at the next visit.
+function spare(r) { try { r ? localStorage.setItem('room3d-unsaved', JSON.stringify({ ...r, picture: null })) : localStorage.removeItem('room3d-unsaved'); } catch { /* storage refused */ } }
+function leave() { if (unsaved) spare(unsaved); flush(); }
+addEventListener('visibilitychange', () => { if (document.hidden) leave(); }); addEventListener('pagehide', leave);
+async function recover() {
+  try {
+    const r = JSON.parse(localStorage.getItem('room3d-unsaved')); if (!r) return; const old = await readRoom(r.id);
+    if (!old || old.updated < r.updated) await writeRoom({ ...r, picture: old?.picture || null }); spare(null);
+  } catch { /* nothing to pick up */ }
+}
+async function names() { try { return new Set((await listRooms()).map(r => r.name)); } catch { return new Set(); } }
+async function unused(base, n) { const all = await names(); let name = n ? `${base} ${n}` : base; for (n ||= 1; all.has(name);) name = `${base} ${++n}`; return name; }
+// A small picture is enough to recognize the room.
+async function small(blob) {
+  try {
+    const b = await createImageBitmap(blob, { imageOrientation: 'from-image' }), k = Math.min(1, 800 / Math.max(b.width, b.height)), c = document.createElement('canvas');
+    c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close();
+    return await new Promise(ok => c.toBlob(ok, 'image/jpeg', .82));
+  } catch { return null; }
+}
+async function create(scene, name, picture) {
+  const r = { id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, created: Date.now(), updated: Date.now(), scene, picture };
+  flush(); R = r; $('name').value = name; keep(); await flush(); protect();
+}
+async function openRoom(id) {
+  await flush(); let r; try { r = await readRoom(id); } catch { /* handled below */ } if (!r) return rooms();
+  job++; R = r; S = r.scene; window.room3d = S; selected = null; removed = null; $('error').hidden = true; $('name').value = r.name; saved('Saved in this browser');
+  r.picture ? show(r.picture) : $('photo').removeAttribute('src'); idle(); rebuild(); setMode('3d'); rooms(); document.querySelector('aside').scrollTop = 0; scrollTo(0, 0);
+}
+async function rooms() {
+  let all = []; try { all = await listRooms(); } catch { /* no storage: no list */ }
+  const ul = $('room-list'); for (const i of ul.querySelectorAll('img')) URL.revokeObjectURL(i.src); ul.textContent = ''; $('rooms').hidden = !all.length && !removed;
+  const button = (text, label, act) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.onclick = act; return b; };
+  if (removed) { const li = document.createElement('li'), t = document.createElement('span'); li.className = 'gone'; t.textContent = `“${removed.name}” deleted.`; li.append(t, button('Undo', '', async () => { const r = removed; removed = null; await writeRoom(r).catch(() => {}); rooms(); })); ul.append(li); }
+  for (const r of all) {
+    const li = document.createElement('li'), b = button('', '', () => openRoom(r.id)), i = document.createElement('img'), t = document.createElement('span'), n = document.createElement('strong'), d = document.createElement('small'), q = r.scene.room;
+    i.alt = ''; if (r.picture) i.src = URL.createObjectURL(r.picture); n.textContent = r.name;
+    d.textContent = `${m2(q.x1 - q.x0)} × ${m2(q.z1 - q.z0)} m, ${new Date(r.updated).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    if (r.id === R?.id) b.setAttribute('aria-current', 'true');
+    t.append(n, d); b.append(i, t); li.append(b, button('Delete', `Delete ${r.name}`, () => drop(r.id))); ul.append(li);
+  }
+}
+async function drop(id) {
+  await flush(); try { const r = await readRoom(id); await removeRoom(id); removed = r; } catch { return; }
+  if (R?.id === id) sample ? (home(), idle()) : location.reload(); await rooms(); $('room-list').querySelector('.gone button')?.focus();
+}
+$('name').addEventListener('input', e => { if (R && e.target.value.trim()) { R.name = e.target.value.trim(); keep(); } });
+$('name').addEventListener('change', e => { if (R) e.target.value = R.name; });
+$('copy').addEventListener('click', async () => {
+  if (!R) return; await flush(); const r = R, name = await unused(`${r.name.replace(/ \(copy( \d+)?\)$/, '')} (copy)`, 0); if (R !== r) return;
+  S = structuredClone(S); window.room3d = S; selected = null; rebuild(); await create(S, name, r.picture); $('name').focus(); $('name').select();
 });
 
 // ---------- Analysis ----------
-let worker = null, job = 0, film_ = null;
+let worker = null, job = 0, film_ = null, source = 'Room', shot = null;
 function status(text, ratio) { $('busy').hidden = !text; $('stage').textContent = text || ''; const b = $('bar'); if (ratio == null) b.removeAttribute('value'); else b.value = ratio; }
 function idle() { status(''); document.body.dataset.state = S && !S.example ? 'ready' : 'empty'; dirty = true; }
-function fail(msg) { film_?.close(); film_ = null; idle(); $('error').hidden = false; $('error').textContent = msg; }
-function show(picture) { if ($('photo').src) URL.revokeObjectURL($('photo').src); $('photo').src = URL.createObjectURL(picture); }
+function fail(msg) { film_?.close(); film_ = null; idle(); if (R?.picture) show(R.picture); $('error').hidden = false; $('error').textContent = msg; }
+function show(picture) { shot = picture; if ($('photo').src) URL.revokeObjectURL($('photo').src); $('photo').src = URL.createObjectURL(picture); }
 function busy(picture) { $('error').hidden = true; if (picture) show(picture); document.body.dataset.state = 'busy'; dirty = true; status('Loading', null); }
 function engine() {
   if (worker) return worker;
@@ -169,9 +235,12 @@ function engine() {
     if (data.type === 'live' || data.type === 'warm') return film_?.reply(data);
     if (data.id !== job) return; if (data.type === 'error') return fail(data.message);
     if (data.picture) show(data.picture);
-    S = data.scene; selected = null; idle(); window.room3d = S; rebuild(); setMode('3d');
+    flush(); S = data.scene; R = null; selected = null; removed = null; idle(); window.room3d = S; rebuild(); setMode('3d'); added(S);
   };
   return worker;
+}
+async function added(scene) {
+  const id = job, from = source, picture = shot && await small(shot), name = await unused(from, from === 'Room' ? 1 : 0); if (id === job && S === scene) create(scene, name, picture);
 }
 async function analyze(blob) {
   let bmp;
@@ -189,10 +258,10 @@ function startFilm(file) {
     cancel: () => { film_ = null; worker?.postMessage({ type: 'clear' }); }, fail,
   });
 }
-const open = f => f && (f.type.startsWith('video/') ? startFilm(f) : analyze(f));
+const open = (f, name = 'Room') => { source = name; return f && (f.type.startsWith('video/') ? startFilm(f) : analyze(f)); };
 $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; open(f); });
-$('camera').addEventListener('click', () => startFilm());
-$('demo').addEventListener('click', async () => open(await (await fetch('tests/sweep.mp4')).blob()));
+$('camera').addEventListener('click', () => { source = 'Room'; startFilm(); });
+$('demo').addEventListener('click', async () => open(await (await fetch('tests/sweep.mp4')).blob(), 'Sample room'));
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); open(e.dataTransfer.files[0]); });
 
 // ---------- Toolbar and export ----------
@@ -200,4 +269,6 @@ document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click'
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 $('glb').addEventListener('click', async () => { try { facing(null); dirty = true; save(new Blob([await new GLTFExporter().parseAsync(root, { binary: true })], { type: 'model/gltf-binary' }), 'room.glb'); } catch (e) { fail(`Export failed: ${e.message}`); } });
 $('png').addEventListener('click', () => { outline.visible = false; scene.background = BACK; renderer.render(scene, camera); renderer.domElement.toBlob(b => save(b, 'room.png')); scene.background = null; showSelection(); });
+fetch('js/example.json').then(r => r.json()).then(s => { sample = s; if (!S) home(); }).catch(() => {});
+recover().then(rooms);
 window.room3dView = { setMode, open, exportGlb: () => new GLTFExporter().parseAsync(root, { binary: true }) };
