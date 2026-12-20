@@ -4,6 +4,8 @@ Film a room for 15 seconds: walls, floor, doors, windows and furniture are outli
 then the room becomes a 3D model you can edit. A video file or a single photo also works.
 Everything runs in the browser, and nothing you film leaves your device.
 
+![The room3d home page, with a room rebuilt from the sample video](img/share.png)
+
 **Try it: https://sebastienpaviot.github.io/room3d/** (about 145 MB to download the first time)
 
 ## Run locally
@@ -48,6 +50,11 @@ node tests/recon.test.mjs output tests/room.json
 `tests/room.png` is a synthetic image with known dimensions, rendered by `tests/make_room.py` (Blender). The same script
 renders a filmed sweep when given `landscape` or `portrait`. `dump.py` also accepts that folder of pictures,
 and `tests/poses.py` compares the estimated camera path with the real one. `tests/sweep.mp4` is the sample video.
+
+## Privacy
+
+Visits are counted anonymously with [GoatCounter](https://www.goatcounter.com/), without cookies. Videos, photos and
+rooms are never sent.
 
 ## Third-party components
 

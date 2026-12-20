@@ -10,17 +10,17 @@ const NAMES = { chair: 'Chair', couch: 'Sofa', table: 'Table', bed: 'Bed', cabin
 const m2 = v => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ---------- 3D view ----------
-const view = $('view'), renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const view = $('view'), renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.shadowMap.enabled = true; view.append(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color('#d5dde3');
-const hemi = new THREE.HemisphereLight('#ffffff', '#cfc8bd', 2.7), sun = new THREE.DirectionalLight('#fff6e8', 1.1);
+const scene = new THREE.Scene(), BACK = new THREE.Color('#0e4a4a');
+const hemi = new THREE.HemisphereLight('#ffffff', '#d8d2c8', 3.1), sun = new THREE.DirectionalLight('#fff6e8', 1.1);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; scene.add(hemi, sun, sun.target);
 const persp = new THREE.PerspectiveCamera(45, 1, .05, 100), ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, .05, 100);
 let camera = persp, controls = new OrbitControls(persp, renderer.domElement), mode = '3d', dirty = true;
 controls.addEventListener('change', () => { dirty = true; });
 
 let S = null, root = null, selected = null;
-const outline = new THREE.Box3Helper(new THREE.Box3(), '#1746d1'); outline.visible = false; scene.add(outline);
+const outline = new THREE.Box3Helper(new THREE.Box3(), '#ff5a4d'); outline.visible = false; scene.add(outline);
 
 function rebuild() {
   if (root) { scene.remove(root); root.traverse(o => { o.geometry?.dispose(); }); }
@@ -63,7 +63,38 @@ function resize() {
 const from = new THREE.Vector3();
 function facing(cam) { for (const q of root?.children[0].children || []) if (q.userData.normal) q.visible = !cam || from.subVectors(cam.position, q.position).dot(q.userData.normal) > 0; }
 new ResizeObserver(resize).observe(view);
-renderer.setAnimationLoop(() => { if (dirty) { dirty = false; facing(camera); renderer.render(scene, camera); } });
+renderer.setAnimationLoop(now => { sway(now); if (dirty) { dirty = false; facing(camera); renderer.render(scene, camera); tags(); } });
+
+// ---------- Example room, shown until the visitor films ----------
+const still = matchMedia('(prefers-reduced-motion: reduce)'); let swayed = 0, touched = false;
+const onExample = () => S?.example && document.body.dataset.state === 'empty';
+function sway(now) {
+  // Never while filming: the graphics chip is busy with the detection.
+  if (!onExample() || touched || still.matches || $('film').open || now - swayed < 33) return;
+  swayed = now; frame(Math.sin(now / 5000) * .22);
+}
+function frame(turn) {
+  const c = controls.target, p = S.example, a = p.angle + turn, phone = innerWidth <= 800, k = phone ? 1.02 : 1.09, y = p.y * (phone ? 1.1 : .96);
+  persp.position.set(c.x + Math.sin(a) * p.far * k, y, c.z + Math.cos(a) * p.far * k); persp.lookAt(c); dirty = true;
+}
+const tag = new THREE.Vector3();
+function tags() {
+  const box = $('tags'), on = onExample(); box.hidden = !on; if (!on) return;
+  while (box.children.length < S.objects.length) box.append(document.createElement('span')); while (box.children.length > S.objects.length) box.lastChild.remove();
+  const placed = [];
+  S.objects.forEach((o, i) => {
+    const e = box.children[i]; if (e.textContent !== NAMES[o.type]) { e.textContent = NAMES[o.type]; e.dataset.type = o.type; }
+    tag.set(o.x, o.type === 'table' ? o.h : o.h + .12, o.z).project(camera); const x = (tag.x + 1) / 2 * view.clientWidth, y = (1 - tag.y) / 2 * view.clientHeight;
+    e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+    // A label never covers another one.
+    const free = placed.every(q => Math.abs(q[0] - x) > 62 || Math.abs(q[1] - y) > 32); e.style.opacity = free ? 1 : 0; if (free) placed.push([x, y]);
+  });
+}
+renderer.domElement.addEventListener('pointerdown', () => { touched = true; }, true);
+fetch('js/example.json').then(r => r.json()).then(s => {
+  if (S) return; S = s; S.example = {}; rebuild(); setMode('3d');
+  const c = controls.target, p = persp.position; Object.assign(S.example, { angle: Math.atan2(p.x - c.x, p.z - c.z), far: Math.hypot(p.x - c.x, p.z - c.z), y: p.y }); frame(0);
+}).catch(() => {});
 
 // ---------- Selection and dragging ----------
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(); let drag = null;
@@ -102,7 +133,7 @@ function summary() {
   $('dims').textContent = `${m2(W)} × ${m2(D)} m`; $('area').textContent = `${m2(W * D)} m², ${m2(h)} m ceiling${S.ceilingSeen ? '' : ' (assumed)'}`;
   const warn = [...S.warnings]; if (S.objects.some(o => o.cropped)) warn.push('An item is cut off by the edge of the picture: check its size.'); $('warn').hidden = !warn.length; $('warn').textContent = warn.join(' ');
   const ul = $('list'); ul.textContent = '';
-  for (const o of S.objects) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', o === selected); const a = document.createElement('span'), c = document.createElement('span'); a.textContent = NAMES[o.type]; c.textContent = `${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} × ${Math.round(o.h * 100)} cm`; b.append(a, c); b.onclick = () => select(o); const li = document.createElement('li'); li.append(b); ul.append(li); }
+  for (const o of S.objects) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', o === selected); const a = document.createElement('span'), c = document.createElement('span'); a.textContent = NAMES[o.type]; a.style.setProperty('--tint', o.color ? `rgb(${o.color})` : '#9aa5ad'); c.textContent = `${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} × ${Math.round(o.h * 100)} cm`; b.append(a, c); b.onclick = () => select(o); const li = document.createElement('li'); li.append(b); ul.append(li); }
   if (!S.objects.length) ul.innerHTML = '<li class="none">No furniture recognized. Add it by hand.</li>';
   const ref = $('ref'), old = ref.value, list = refs(); ref.textContent = ''; list.forEach((r, i) => ref.append(new Option(r.name, i))); if (old && list[old]) ref.value = old; showRef();
 }
@@ -125,10 +156,10 @@ $('scale').addEventListener('submit', e => {
 // ---------- Analysis ----------
 let worker = null, job = 0, film_ = null;
 function status(text, ratio) { $('busy').hidden = !text; $('stage').textContent = text || ''; const b = $('bar'); if (ratio == null) b.removeAttribute('value'); else b.value = ratio; }
-function idle() { status(''); document.body.dataset.state = S ? 'ready' : 'empty'; }
+function idle() { status(''); document.body.dataset.state = S && !S.example ? 'ready' : 'empty'; dirty = true; }
 function fail(msg) { film_?.close(); film_ = null; idle(); $('error').hidden = false; $('error').textContent = msg; }
 function show(picture) { if ($('photo').src) URL.revokeObjectURL($('photo').src); $('photo').src = URL.createObjectURL(picture); }
-function busy(picture) { $('error').hidden = true; if (picture) show(picture); document.body.dataset.state = 'busy'; status('Loading', null); }
+function busy(picture) { $('error').hidden = true; if (picture) show(picture); document.body.dataset.state = 'busy'; dirty = true; status('Loading', null); }
 function engine() {
   if (worker) return worker;
   worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -168,5 +199,5 @@ addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', 
 document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 $('glb').addEventListener('click', async () => { try { facing(null); dirty = true; save(new Blob([await new GLTFExporter().parseAsync(root, { binary: true })], { type: 'model/gltf-binary' }), 'room.glb'); } catch (e) { fail(`Export failed: ${e.message}`); } });
-$('png').addEventListener('click', () => { outline.visible = false; renderer.render(scene, camera); renderer.domElement.toBlob(b => save(b, 'room.png')); showSelection(); });
+$('png').addEventListener('click', () => { outline.visible = false; scene.background = BACK; renderer.render(scene, camera); renderer.domElement.toBlob(b => save(b, 'room.png')); scene.background = null; showSelection(); });
 window.room3dView = { setMode, open, exportGlb: () => new GLTFExporter().parseAsync(root, { binary: true }) };

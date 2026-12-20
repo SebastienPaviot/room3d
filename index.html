@@ -5,15 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>room3d: film a room, get it in 3D</title>
 <meta name="description" content="Film a room for 15 seconds: walls and furniture are detected live, then become an editable 3D model. Everything runs in your browser.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 10 16 4l12 6v13l-12 6L4 23z' fill='%231746d1'/%3E%3Cpath d='M16 16v13M16 16 4 10M16 16l12-6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="canonical" href="https://sebastienpaviot.github.io/room3d/">
+<meta name="theme-color" content="#0e4a4a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="room3d: film a room, get it in 3D">
+<meta property="og:description" content="Walls and furniture are detected live while you film, then the room becomes a 3D model you can rearrange. Everything runs in your browser.">
+<meta property="og:url" content="https://sebastienpaviot.github.io/room3d/">
+<meta property="og:image" content="https://sebastienpaviot.github.io/room3d/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 10 16 4l12 6v13l-12 6L4 23z' fill='%230e4a4a'/%3E%3Cpath d='M16 16v13M16 16 4 10M16 16l12-6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
-// Static hosting: sw.js adds the headers that allow multi-core computing. Reloads only once.
+// Anonymous visit counting (GoatCounter): no cookies, no personal data. Videos, photos and rooms are never sent.
+let counted = false;
+const count = () => {
+  if (counted) return; counted = true;
+  document.head.append(Object.assign(document.createElement('script'), { async: true, crossOrigin: 'anonymous', src: 'https://gc.zgo.at/count.js' }));
+};
+window.goatcounter = { endpoint: 'https://sebpaviot.goatcounter.com/count' };
+// Static hosting: sw.js adds the headers that allow multi-core computing. Reloads only once, and counts the visit after that.
 if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  const reload = () => { try { if (sessionStorage.room3dIsolated) return; sessionStorage.room3dIsolated = 1; } catch { return; } location.reload(); };
+  const reload = () => { try { if (sessionStorage.room3dIsolated) return count(); sessionStorage.room3dIsolated = 1; } catch { return count(); } location.reload(); };
+  navigator.serviceWorker.register('sw.js').catch(count);
   navigator.serviceWorker.controller ? reload() : navigator.serviceWorker.addEventListener('controllerchange', reload);
-}
+} else count();
 </script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
@@ -21,6 +36,7 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
 <main>
   <section id="stage-area" aria-label="Room view">
     <div id="view"></div>
+    <div id="tags" aria-hidden="true"></div>
     <img id="photo" alt="Analyzed picture">
     <nav id="modes" aria-label="Viewpoint">
       <button type="button" data-mode="3d" aria-pressed="true">3D</button>
@@ -32,16 +48,18 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
 
   <aside>
     <header>
-      <h1>room3d</h1>
-      <p class="intro">Film a room for 15 seconds while turning slowly. Walls and furniture are outlined live, then the room becomes a 3D model you can rearrange.</p>
+      <p class="brand">room3d</p>
+      <h1>Film a room, get it in 3D</h1>
+      <p class="intro">Turn slowly for 15 seconds. Walls and furniture are outlined while you film, then the room becomes a 3D model you can rearrange.</p>
     </header>
     <div class="sources">
-      <button type="button" class="button primary" id="camera">Film the room</button>
+      <button type="button" class="button primary" id="camera"><i></i>Film the room</button>
       <label class="button">Import a video or photo<input id="file" type="file" accept="video/*,image/*"></label>
       <button type="button" class="button quiet" id="demo">Try the sample video</button>
     </div>
     <p id="error" role="alert" hidden></p>
     <p class="private">Your video stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
+    <p class="example">The room shown here was rebuilt from the sample video. Drag it to look around.</p>
 
     <div id="result">
       <p id="dims"></p><p id="area"></p>
@@ -68,6 +86,10 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
       <h2>Export</h2>
       <div class="row"><button type="button" class="button" id="glb">.glb model</button><button type="button" class="button" id="png">.png image</button></div>
     </div>
+    <footer>
+      Made by <a href="https://sebastienpaviot.github.io/">Sébastien Paviot</a>: see my <a href="https://sebastienpaviot.github.io/#projects">other projects</a> or the <a href="https://github.com/SebastienPaviot/room3d">source on GitHub</a>.
+      Visits are counted anonymously with <a href="https://www.goatcounter.com/">GoatCounter</a>, no cookies.
+    </footer>
   </aside>
 </main>
 <dialog id="film" aria-label="Film the room">

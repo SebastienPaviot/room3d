@@ -60,11 +60,14 @@ export function furniture(o) {
 export function shell(s) {
   const g = new THREE.Group(); g.name = 'room'; const { x0, x1, z0, z1, h } = s.room, W = x1 - x0, D = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(s.colors.floor, .7)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; floor.name = 'floor'; g.add(floor);
+  // A thin base makes it look like a scale model.
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W + .16, .14, D + .16), new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: .9 })); base.position.set(cx, -.075, cz); base.name = 'base'; g.add(base);
   const wm = mat(s.colors.wall, .95), ghost = wm.clone(); ghost.transparent = true; ghost.opacity = .28;
   const side = { x1: [x1, cz, -Math.PI / 2, D], x0: [x0, cz, Math.PI / 2, D], z1: [cx, z1, Math.PI, W], z0: [cx, z0, 0, W] };
   for (const w of s.walls) {
     const [x, z, r, len] = side[w.side];
     const m = new THREE.Mesh(new THREE.PlaneGeometry(len, h), w.seen ? wm : ghost); m.position.set(x, h / 2, z); m.rotation.y = r; m.receiveShadow = true; m.name = w.seen ? 'wall' : 'assumed wall'; g.add(m);
+    if (w.seen) { const n = new THREE.Vector3(Math.sin(r), 0, Math.cos(r)), k = new THREE.Group(); k.name = 'skirting'; k.position.set(x, .045, z).addScaledVector(n, .012); k.rotation.y = r; k.userData.normal = n; box(k, new THREE.MeshStandardMaterial({ color: '#f5f6f6', roughness: .6 }), len, .09, .02, 0, 0, 0); g.add(k); }
   }
   for (const o of s.openings) {
     const [x, z, r] = side[o.side], alongX = o.side[0] === 'z', n = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), r);
