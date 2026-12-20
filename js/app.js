@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { furniture, shell } from './build.js';
 import { SIZES } from './recon.js';
+import { film } from './film.js';
 
 const $ = id => document.getElementById(id);
 const NAMES = { chair: 'Chair', couch: 'Sofa', table: 'Table', bed: 'Bed', cabinet: 'Cabinet', shelf: 'Shelf', fridge: 'Fridge', oven: 'Oven', tv: 'Screen', toilet: 'Toilet', plant: 'Plant' };
@@ -35,12 +36,12 @@ function setMode(next) {
   // OrbitControls re-aims the camera as soon as it is created, so the camera is placed afterwards.
   controls = new OrbitControls(camera, renderer.domElement); controls.target.copy(c);
   if (next === 'photo') {
-    // Same viewpoint as the photo, to judge the result at a glance.
+    // Same viewpoint as the camera, to judge the result at a glance.
     const { ax, up, az } = S.camera.axes, B = new THREE.Matrix4().makeBasis(...[0, 1, 2].map(i => new THREE.Vector3(ax[i], up[i], az[i])));
-    controls.enabled = false; persp.position.set(0, S.camera.height, 0); persp.quaternion.setFromRotationMatrix(B);
+    controls.enabled = false; persp.position.set(...S.camera.pos); persp.quaternion.setFromRotationMatrix(B);
   } else if (next === '3d') {
-    // From the side opposite the corner seen in the photo, slightly raised.
-    const seen = k => S.walls.find(w => w.side === k).seen, sx = seen('x1') || !seen('x0') ? -1 : 1, sz = seen('z1') || !seen('z0') ? -1 : 1;
+    // Slightly raised, from the corner that shows the most walls, doors and windows.
+    const worth = k => (S.walls.find(w => w.side === k).seen ? 1 : 0) + 2 * S.openings.filter(o => o.side === k).length, sx = worth('x1') >= worth('x0') ? -1 : 1, sz = worth('z1') >= worth('z0') ? -1 : 1;
     persp.position.set(c.x + sx * r * .8, h * .6 + r * .75, c.z + sz * r * .95); controls.update();
   } else {
     controls.target.y = 0; ortho.position.set(c.x, 20, c.z); ortho.zoom = 1; controls.enableRotate = false;
@@ -58,8 +59,11 @@ function resize() {
   }
   persp.aspect = w / h; persp.updateProjectionMatrix(); dirty = true;
 }
+// Doors and windows disappear with their wall when seen from outside.
+const from = new THREE.Vector3();
+function facing(cam) { for (const q of root?.children[0].children || []) if (q.userData.normal) q.visible = !cam || from.subVectors(cam.position, q.position).dot(q.userData.normal) > 0; }
 new ResizeObserver(resize).observe(view);
-renderer.setAnimationLoop(() => { if (dirty) { dirty = false; renderer.render(scene, camera); } });
+renderer.setAnimationLoop(() => { if (dirty) { dirty = false; facing(camera); renderer.render(scene, camera); } });
 
 // ---------- Selection and dragging ----------
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(); let drag = null;
@@ -96,7 +100,7 @@ $('add').addEventListener('change', e => {
 function summary() {
   if (!S) return; const { x0, x1, z0, z1, h } = S.room, W = x1 - x0, D = z1 - z0;
   $('dims').textContent = `${m2(W)} × ${m2(D)} m`; $('area').textContent = `${m2(W * D)} m², ${m2(h)} m ceiling${S.ceilingSeen ? '' : ' (assumed)'}`;
-  const warn = [...S.warnings]; if (S.objects.some(o => o.cropped)) warn.push('An item is cut off by the edge of the photo: check its size.'); $('warn').hidden = !warn.length; $('warn').textContent = warn.join(' ');
+  const warn = [...S.warnings]; if (S.objects.some(o => o.cropped)) warn.push('An item is cut off by the edge of the picture: check its size.'); $('warn').hidden = !warn.length; $('warn').textContent = warn.join(' ');
   const ul = $('list'); ul.textContent = '';
   for (const o of S.objects) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', o === selected); const a = document.createElement('span'), c = document.createElement('span'); a.textContent = NAMES[o.type]; c.textContent = `${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} × ${Math.round(o.h * 100)} cm`; b.append(a, c); b.onclick = () => select(o); const li = document.createElement('li'); li.append(b); ul.append(li); }
   if (!S.objects.length) ul.innerHTML = '<li class="none">No furniture recognized. Add it by hand.</li>';
@@ -115,47 +119,54 @@ $('scale').addEventListener('submit', e => {
   e.preventDefault(); const r = refs()[$('ref').value || 0], k = +$('real').value / 100 / r.v; if (!(k > .2 && k < 5)) return;
   for (const n of Object.keys(S.room)) if (n !== 'h' || S.ceilingSeen) S.room[n] *= k;
   for (const o of S.openings) for (const n of ['a0', 'a1', 'y0', 'y1']) o[n] *= k; for (const o of S.objects) for (const n of ['x', 'y', 'z', 'w', 'd', 'h']) o[n] *= k;
-  S.camera.height *= k; $('real').blur(); rebuild(); setMode(mode);
+  S.camera.height *= k; S.camera.pos = S.camera.pos.map(v => v * k); $('real').blur(); rebuild(); setMode(mode);
 });
 
-// ---------- Image analysis ----------
-let worker = null, job = 0;
+// ---------- Analysis ----------
+let worker = null, job = 0, film_ = null;
 function status(text, ratio) { $('busy').hidden = !text; $('stage').textContent = text || ''; const b = $('bar'); if (ratio == null) b.removeAttribute('value'); else b.value = ratio; }
-function fail(msg) { status(''); $('error').hidden = false; $('error').textContent = msg; }
+function idle() { status(''); document.body.dataset.state = S ? 'ready' : 'empty'; }
+function fail(msg) { film_?.close(); film_ = null; idle(); $('error').hidden = false; $('error').textContent = msg; }
+function show(picture) { if ($('photo').src) URL.revokeObjectURL($('photo').src); $('photo').src = URL.createObjectURL(picture); }
+function busy(picture) { $('error').hidden = true; if (picture) show(picture); document.body.dataset.state = 'busy'; status('Loading', null); }
+function engine() {
+  if (worker) return worker;
+  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker.onerror = e => { worker = null; fail(`The analysis stopped: ${e.message || 'not enough memory, or the browser is too old'}.`); };
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'progress') return film_ ? film_.progress(data.stage, data.ratio) : status(data.stage, data.ratio);
+    if (data.type === 'live' || data.type === 'warm') return film_?.reply(data);
+    if (data.id !== job) return; if (data.type === 'error') return fail(data.message);
+    if (data.picture) show(data.picture);
+    S = data.scene; selected = null; idle(); window.room3d = S; rebuild(); setMode('3d');
+  };
+  return worker;
+}
 async function analyze(blob) {
-  $('error').hidden = true; let bmp;
+  let bmp;
   try { bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { return fail('This image can’t be read. Try a JPEG, PNG or WebP file.'); }
   // No need to keep 12 MP: the models work at a much lower resolution.
   const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); if (k < 1) { const b = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * k), resizeHeight: Math.round(bmp.height * k), resizeQuality: 'high' }); bmp.close(); bmp = b; }
-  if ($('photo').src) URL.revokeObjectURL($('photo').src); $('photo').src = URL.createObjectURL(blob);
-  document.body.dataset.state = 'busy'; status('Loading', null);
-  if (!worker) {
-    worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    worker.onerror = e => { worker = null; document.body.dataset.state = S ? 'ready' : 'empty'; fail(`The analysis stopped: ${e.message || 'not enough memory, or the browser is too old'}.`); };
-    worker.onmessage = ({ data }) => {
-      if (data.type === 'progress') return status(data.stage, data.ratio); if (data.id !== job) return;
-      if (data.type === 'error') { document.body.dataset.state = S ? 'ready' : 'empty'; return fail(data.message); }
-      S = data.scene; selected = null; status(''); document.body.dataset.state = 'ready'; window.room3d = S; rebuild(); setMode('3d');
-    };
-  }
-  worker.postMessage({ id: ++job, bitmap: bmp }, [bmp]);
+  busy(blob); engine().postMessage({ type: 'photo', id: ++job, bitmap: bmp }, [bmp]);
 }
-for (const id of ['file', 'shot']) $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) analyze(f); });
-$('demo').addEventListener('click', async () => analyze(await (await fetch('tests/room.png')).blob()));
-addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) analyze(f); });
-
-// Webcam (computer). On phones, the "Take a photo" button opens the camera app.
-let stream = null; const stopCam = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; $('cam').close(); };
-$('webcam').addEventListener('click', async () => {
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } }); $('video').srcObject = stream; $('cam').showModal(); }
-  catch { fail('The camera isn’t available. Allow it in your browser, or import a photo.'); }
-});
-$('snap').addEventListener('click', () => { const v = $('video'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); stopCam(); c.toBlob(b => b && analyze(b), 'image/jpeg', .95); });
-$('cancel').addEventListener('click', stopCam); $('cam').addEventListener('cancel', stopCam);
+// Films with the camera, or goes through a video file when one is given.
+function startFilm(file) {
+  $('error').hidden = true; const id = ++job;
+  film_ = film({
+    file, send: (m, transfer) => engine().postMessage({ id, ...m }, transfer || []),
+    done: picture => { film_ = null; busy(picture); worker.postMessage({ type: 'finish', id }); },
+    cancel: () => { film_ = null; worker?.postMessage({ type: 'clear' }); }, fail,
+  });
+}
+const open = f => f && (f.type.startsWith('video/') ? startFilm(f) : analyze(f));
+$('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; open(f); });
+$('camera').addEventListener('click', () => startFilm());
+$('demo').addEventListener('click', async () => open(await (await fetch('tests/sweep.mp4')).blob()));
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); open(e.dataTransfer.files[0]); });
 
 // ---------- Toolbar and export ----------
 document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-$('glb').addEventListener('click', async () => { try { save(new Blob([await new GLTFExporter().parseAsync(root, { binary: true })], { type: 'model/gltf-binary' }), 'room.glb'); } catch (e) { fail(`Export failed: ${e.message}`); } });
+$('glb').addEventListener('click', async () => { try { facing(null); dirty = true; save(new Blob([await new GLTFExporter().parseAsync(root, { binary: true })], { type: 'model/gltf-binary' }), 'room.glb'); } catch (e) { fail(`Export failed: ${e.message}`); } });
 $('png').addEventListener('click', () => { outline.visible = false; renderer.render(scene, camera); renderer.domElement.toBlob(b => save(b, 'room.png')); showSelection(); });
-window.room3dView = { setMode, analyze, exportGlb: () => new GLTFExporter().parseAsync(root, { binary: true }) };
+window.room3dView = { setMode, open, exportGlb: () => new GLTFExporter().parseAsync(root, { binary: true }) };

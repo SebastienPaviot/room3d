@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>room3d: turn a photo into a 3D room</title>
-<meta name="description" content="Turns a photo of a room into an editable 3D model. Everything runs in your browser.">
+<title>room3d: film a room, get it in 3D</title>
+<meta name="description" content="Film a room for 15 seconds: walls and furniture are detected live, then become an editable 3D model. Everything runs in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 10 16 4l12 6v13l-12 6L4 23z' fill='%231746d1'/%3E%3Cpath d='M16 16v13M16 16 4 10M16 16l12-6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
@@ -21,11 +21,11 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
 <main>
   <section id="stage-area" aria-label="Room view">
     <div id="view"></div>
-    <img id="photo" alt="Analyzed photo">
+    <img id="photo" alt="Analyzed picture">
     <nav id="modes" aria-label="Viewpoint">
       <button type="button" data-mode="3d" aria-pressed="true">3D</button>
       <button type="button" data-mode="plan" aria-pressed="false">Top view</button>
-      <button type="button" data-mode="photo" aria-pressed="false">Photo view</button>
+      <button type="button" data-mode="photo" aria-pressed="false">Camera view</button>
     </nav>
     <div id="busy" role="status" hidden><p id="stage"></p><progress id="bar" max="1"></progress></div>
   </section>
@@ -33,16 +33,15 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
   <aside>
     <header>
       <h1>room3d</h1>
-      <p class="intro">Photograph a room from a corner, with the floor and walls visible. It becomes a 3D model you can rearrange.</p>
+      <p class="intro">Film a room for 15 seconds while turning slowly. Walls and furniture are outlined live, then the room becomes a 3D model you can rearrange.</p>
     </header>
     <div class="sources">
-      <label class="button primary mobile">Take a photo<input id="shot" type="file" accept="image/*" capture="environment"></label>
-      <button type="button" class="button primary desktop" id="webcam">Use the webcam</button>
-      <label class="button">Import a photo<input id="file" type="file" accept="image/*"></label>
-      <button type="button" class="button quiet" id="demo">Try the sample room</button>
+      <button type="button" class="button primary" id="camera">Film the room</button>
+      <label class="button">Import a video or photo<input id="file" type="file" accept="video/*,image/*"></label>
+      <button type="button" class="button quiet" id="demo">Try the sample video</button>
     </div>
     <p id="error" role="alert" hidden></p>
-    <p class="private">Your photo stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
+    <p class="private">Your video stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
 
     <div id="result">
       <p id="dims"></p><p id="area"></p>
@@ -71,7 +70,14 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
     </div>
   </aside>
 </main>
-<dialog id="cam"><video id="video" autoplay playsinline muted></video><div class="row"><button type="button" class="button primary" id="snap">Take the photo</button><button type="button" class="button" id="cancel">Cancel</button></div></dialog>
+<dialog id="film" aria-label="Film the room">
+  <video id="video" autoplay playsinline muted></video><canvas id="overlay"></canvas>
+  <p id="hint" role="status"></p>
+  <div id="film-bar">
+    <p id="found"></p>
+    <div class="controls"><button type="button" id="film-cancel">Cancel</button><button type="button" id="record" aria-label="Start filming" disabled><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="track" cx="40" cy="40" r="36"/><circle id="ring" cx="40" cy="40" r="36" pathLength="100"/><rect class="dot" x="17" y="17" width="46" height="46" rx="23"/></svg></button><span id="clock">15 s</span></div>
+  </div>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

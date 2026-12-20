@@ -21,9 +21,6 @@ p { margin: 0 0 .75rem; }
 .button.quiet:hover { text-decoration: underline; }
 .button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 :focus-visible, .button:focus-within { outline: 3px solid #7f9cf0; outline-offset: 2px; }
-.mobile { display: none; }
-@media (pointer: coarse) { .mobile { display: inline-flex; } .desktop { display: none; } }
-
 #result, #modes { display: none; }
 [data-state=ready] #result { display: block; }
 [data-state=ready] #modes { display: flex; }
@@ -60,9 +57,24 @@ label { font-size: .9rem; }
 #list button[aria-pressed=true] { background: #dfe6fb; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 1rem; padding: .75rem; min-width: 0; }
 legend { font-weight: 600; font-size: .9rem; padding: 0 .3rem; }
-dialog { border: 0; border-radius: 8px; padding: 1rem; width: min(48rem, 94vw); }
-dialog::backdrop { background: rgb(20 33 43 / .7); }
-video { width: 100%; max-height: 70vh; background: #000; border-radius: 4px; }
+#film { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0b1116; color: #fff; overflow: hidden; }
+#film video, #film canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#film canvas { pointer-events: none; }
+#hint { position: absolute; top: max(1rem, env(safe-area-inset-top)); left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 2rem); margin: 0; padding: .5rem 1rem; border-radius: 6px; background: rgb(11 17 22 / .78); text-align: center; font-weight: 600; }
+#hint.warn { background: #b23c00; }
+#hint:empty { display: none; }
+#film-bar { position: absolute; inset: auto 0 0; padding: 1rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); background: rgb(11 17 22 / .78); }
+#found { min-height: 1.5em; margin: 0 0 .75rem; text-align: center; font-size: .95rem; }
+.controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; max-width: 30rem; margin: auto; }
+#film-cancel { justify-self: start; min-height: 2.75rem; padding: 0 .75rem; border: 0; background: none; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+#clock { justify-self: end; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#record { width: 5rem; height: 5rem; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+#record:disabled { opacity: .4; cursor: default; }
+#record circle { fill: none; stroke-width: 6; } #record .track { stroke: rgb(255 255 255 / .55); }
+#ring { stroke: #ff5a4d; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: center; }
+#record .dot { fill: #e5372a; transition: rx .2s, transform .2s; transform-origin: center; }
+#record.on .dot { rx: 8px; transform: scale(.62); }
+@media (prefers-reduced-motion: reduce) { #record .dot { transition: none; } }
 
 @media (max-width: 800px) {
   main { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }

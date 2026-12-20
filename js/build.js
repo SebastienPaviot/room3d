@@ -70,7 +70,7 @@ export function shell(s) {
     const [x, z, r] = side[o.side], alongX = o.side[0] === 'z', n = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), r);
     const lo = alongX ? x0 : z0, hi = alongX ? x1 : z1, a0 = Math.max(lo, o.a0), a1 = Math.min(hi, o.a1), y1 = Math.min(h, o.y1); if (a1 - a0 < .15) continue;
     const q = new THREE.Group(); q.name = o.type;
-    const w = a1 - a0, H = y1 - o.y0, a = (a0 + a1) / 2; q.position.set(alongX ? a : x, o.y0 + H / 2, alongX ? z : a).addScaledVector(n, .02); q.rotation.y = r;
+    const w = a1 - a0, H = y1 - o.y0, a = (a0 + a1) / 2; q.position.set(alongX ? a : x, o.y0 + H / 2, alongX ? z : a).addScaledVector(n, .02); q.rotation.y = r; q.userData.normal = n;
     const white = new THREE.MeshStandardMaterial({ color: '#f5f6f6', roughness: .6 });
     if (o.type === 'door') { box(q, mat(o.color), w, H, .04, 0, 0, 0); const k = mat([60, 60, 62], .3); box(q, k, .1, .02, .05, w / 2 - .12, 1.02 - H / 2 - o.y0, .04); }
     else { box(q, new THREE.MeshStandardMaterial({ color: '#cfe4f2', emissive: '#cfe4f2', emissiveIntensity: .35, roughness: .1 }), w, H, .015, 0, 0, 0); box(q, white, .04, H, .04, 0, 0, 0); for (const i of [-1, 1]) { box(q, white, .05, H, .05, i * (w / 2 - .025), 0, 0); box(q, white, w, .05, .05, 0, i * (H / 2 - .025), 0); } }

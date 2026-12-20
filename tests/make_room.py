@@ -1,8 +1,9 @@
 """Renders a test room with known dimensions (Blender, Cycles).
-blender -b --factory-startup -P tests/make_room.py -- tests/room.png tests/room.json"""
+blender -b --factory-startup -P tests/make_room.py -- tests/room.png tests/room.json
+Add "landscape" or "portrait" to render a 15 s hand-held sweep instead (first argument = folder)."""
 import bpy, sys, json, math
 from mathutils import Vector
-out, meta = sys.argv[sys.argv.index('--')+1:][:2]
+args = sys.argv[sys.argv.index('--')+1:]; out, meta = args[:2]; sweep = args[2] if len(args) > 2 else None
 bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
 W, D, H = 4.2, 3.6, 2.5      # x, y, height (m)
@@ -89,6 +90,23 @@ S.render.engine = 'CYCLES'; S.cycles.samples = 48; S.cycles.use_denoising = True
 S.render.threads_mode = 'FIXED'; S.render.threads = 6
 S.render.resolution_x, S.render.resolution_y = 1200, 900
 S.render.filepath = out; S.render.image_settings.file_format = 'PNG'
-import os; S.render.filepath = os.path.abspath(out)
-bpy.ops.render.render(write_still=True)
-json.dump(dict(room=dict(w=W, d=D, h=H), cam=dict(pos=list(co.location), hfov=72), objects=objs), open(meta, 'w'), indent=1)
+import os
+def facts(**k): json.dump(dict(room=dict(w=W, d=D, h=H), objects=objs, **k), open(meta, 'w'), indent=1)
+if not sweep:
+    S.render.filepath = os.path.abspath(out); bpy.ops.render.render(write_still=True)
+    facts(cam=dict(pos=list(co.location), hfov=72))
+else:
+    # Someone standing in the room turns by about 180 degrees, with some hand shake.
+    FRAMES, portrait = 45, sweep == 'portrait'
+    S.render.resolution_x, S.render.resolution_y = (432, 768) if portrait else (768, 432)
+    S.cycles.samples = 12; S.render.use_persistent_data = True
+    cam.sensor_fit = 'HORIZONTAL'; cam.angle = math.radians(44 if portrait else 68)
+    poses = []
+    for f in range(FRAMES):
+        t = f / (FRAMES - 1); yaw = math.radians(150 - 180 * t)
+        co.location = (.95 + .25 * math.sin(3 * t), .8 + .15 * math.cos(4 * t), 1.5 + .03 * math.sin(11 * t))
+        look = Vector((math.cos(yaw), math.sin(yaw), -.32 + .05 * math.sin(7 * t)))
+        co.rotation_euler = look.to_track_quat('-Z', 'Y').to_euler()
+        bpy.context.view_layer.update(); poses.append([list(r) for r in co.matrix_world])
+        S.render.filepath = os.path.join(os.path.abspath(out), f'{f:03d}.png'); bpy.ops.render.render(write_still=True)
+    facts(poses=poses, hfov=math.degrees(cam.angle), seconds=15)
