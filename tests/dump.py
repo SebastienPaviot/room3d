@@ -1,5 +1,5 @@
-"""Passe une image dans les deux modeles et enregistre les sorties pour Node.
-python tests/dump.py image.png dossier [cote_court_detr]"""
+"""Runs an image through both models and saves the outputs for Node.
+python tests/dump.py image.png folder [detr_short_side]"""
 import sys, os, json, numpy as np, onnxruntime as ort
 from PIL import Image
 M = np.array([.485, .456, .406], 'f4'); SD = np.array([.229, .224, .225], 'f4')

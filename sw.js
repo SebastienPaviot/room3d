@@ -1,5 +1,5 @@
-// Ajoute les en-tetes d'isolation que GitHub Pages ne permet pas de configurer.
-// Ne met rien en cache et ne touche pas aux autres sites.
+// Adds the isolation headers that GitHub Pages does not let you configure.
+// Caches nothing and leaves other sites alone.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

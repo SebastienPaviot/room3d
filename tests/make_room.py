@@ -1,11 +1,11 @@
-"""Rend une piece de test aux dimensions connues (Blender, Cycles).
+"""Renders a test room with known dimensions (Blender, Cycles).
 blender -b --factory-startup -P tests/make_room.py -- tests/room.png tests/room.json"""
 import bpy, sys, json, math
 from mathutils import Vector
 out, meta = sys.argv[sys.argv.index('--')+1:][:2]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
-W, D, H = 4.2, 3.6, 2.5      # x, y, hauteur (m)
+W, D, H = 4.2, 3.6, 2.5      # x, y, height (m)
 
 def mat(name, color, rough=.6, wood=False):
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -43,15 +43,15 @@ glow.node_tree.links.new(e.outputs[0], o_.inputs[0])
 
 box((W/2, D/2, -.05), (W, D, .1), floor, bevel=0)
 box((W/2, D/2, H+.05), (W, D, .1), white, bevel=0)
-box((W/2, D+.05, H/2), (W, .1, H), wall, bevel=0)      # mur du fond
-box((W+.05, D/2, H/2), (.1, D, H), wall, bevel=0)      # mur de droite
+box((W/2, D+.05, H/2), (W, .1, H), wall, bevel=0)      # back wall
+box((W+.05, D/2, H/2), (.1, D, H), wall, bevel=0)      # right wall
 box((W/2, -.05, H/2), (W, .1, H), wall, bevel=0); box((-.05, D/2, H/2), (.1, D, H), wall, bevel=0)
-for a in ((W/2, D-.01, .05, W, .02, .1), (W-.01, D/2, .05, .02, D, .1)): box(a[:3], a[3:], white)  # plinthes
-# fenetre sur le mur du fond
+for a in ((W/2, D-.01, .05, W, .02, .1), (W-.01, D/2, .05, .02, D, .1)): box(a[:3], a[3:], white)  # baseboards
+# window on the back wall
 box((1.5, D-.005, 1.5), (1.3, .02, 1.1), glow, bevel=0)
 for x in (.85, 1.5, 2.15): box((x, D-.02, 1.5), (.06, .05, 1.16), white)
 for z in (.95, 2.05): box((1.5, D-.02, z), (1.36, .05, .06), white)
-# porte sur le mur de droite
+# door on the right wall
 box((W-.02, 1.0, 1.02), (.05, .83, 2.04), oak); box((W-.06, 1.33, 1.0), (.08, .03, .03), dark)
 
 objs = []
@@ -75,7 +75,7 @@ def sofa(x, y, w, d, rz):
 table(2.75, 2.0, 1.3, .75, .74, 0)
 chair(2.45, 1.4, math.pi); chair(3.05, 2.6, 0); chair(1.8, 2.0, math.pi/2+.2)
 sofa(1.15, 3.05, 1.7, .85, 0)
-objs[2]['hidden'] = True   # chaise presque entierement masquee par la table
+objs[2]['hidden'] = True   # chair almost entirely hidden by the table
 
 for loc, en, sz in (((1.6, 1.5, 2.42), 45, 1.2), ((.5, .5, 2.3), 18, .6)):
     d = bpy.data.lights.new('l', 'AREA'); d.energy = en; d.size = sz

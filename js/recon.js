@@ -1,10 +1,10 @@
-// Reconstruction : profondeur + segmentation -> description de la piece (metres).
-// Module pur, sans DOM ni dependance : testable avec Node (tests/recon.test.mjs).
+// Reconstruction: depth + segmentation -> room description (meters).
+// Pure module, no DOM and no dependency: testable with Node (tests/recon.test.mjs).
 //
-// Repere de sortie : x et z suivent les murs, y vers le haut, sol a y = 0,
-// origine au pied de la camera.
+// Output frame: x and z follow the walls, y points up, the floor is at y = 0,
+// and the origin is on the floor below the camera.
 
-// ---------- Etiquettes COCO panoptic ----------
+// ---------- COCO panoptic labels ----------
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const KIND = {};
 const kind = (name, ids) => ids.forEach(i => { KIND[i] = name; });
@@ -13,16 +13,16 @@ kind('floor', [...range(114, 118), 152, 190, 200]);
 kind('ceiling', [102, 103, 186]);
 kind('window', [68, 180, 181]);
 kind('door', [71, 112]);
-kind('ignore', [66, 109, 133]);          // miroirs et rideaux : profondeur trompeuse
+kind('ignore', [66, 109, 133]);          // mirrors and curtains: misleading depth
 kind('chair', [62]); kind('couch', [63]); kind('plant', [64]); kind('bed', [65]);
 kind('table', [67, 69, 165, 189]); kind('toilet', [70]); kind('tv', [72]);
 kind('oven', [79]); kind('fridge', [82]); kind('cabinet', [98, 107, 188]); kind('shelf', [156]);
 
 const STRUCTURE = new Set(['wall', 'floor', 'ceiling', 'window', 'door', 'ignore', 'other']);
-// Classes « matiere » : un seul masque pour plusieurs meubles, a separer.
+// "Stuff" classes: one mask can cover several items, so it has to be split.
 const SPLIT = new Set([98, 107, 165, 188, 189, 156, 68, 180, 181, 112]);
 
-// Largeur, profondeur, hauteur usuelles (m) : [defaut, min, max]
+// Usual width, depth and height (m): [default, min, max]
 export const SIZES = {
   chair:   { w: [.46, .4, .7],   d: [.48, .4, .7],  h: [.88, .7, 1.2] },
   couch:   { w: [1.9, .8, 3.4],  d: [.9, .75, 1.1], h: [.82, .6, 1.1] },
@@ -38,7 +38,7 @@ export const SIZES = {
 };
 const AGAINST_WALL = new Set(['couch', 'bed', 'cabinet', 'shelf', 'fridge', 'oven', 'toilet']);
 
-// ---------- Petits outils ----------
+// ---------- Helpers ----------
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -49,16 +49,16 @@ function quantile(values, q) {
   return s[Math.round(q * (s.length - 1))];
 }
 const median = v => quantile(v, .5);
-function rng(seed) {                       // resultat reproductible d'un essai a l'autre
+function rng(seed) {                       // same result on every run
   return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
-function thin(a, n) {                      // sous-echantillonnage regulier
+function thin(a, n) {                      // even subsampling
   if (a.length <= n) return a;
   const k = a.length / n; return Array.from({ length: n }, (_, i) => a[Math.floor(i * k)]);
 }
 
-// Vecteur propre de la plus petite valeur propre (Jacobi 3x3) = normale du plan.
+// Eigenvector of the smallest eigenvalue (3x3 Jacobi) = plane normal.
 function planeFit(P) {
   const c = [0, 0, 0]; for (const p of P) for (let i = 0; i < 3; i++) c[i] += p[i] / P.length;
   const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -75,7 +75,7 @@ function planeFit(P) {
   return { n, d: -dot(n, c) };
 }
 
-// Plan a peu pres horizontal (|n.y| > minUp dans le repere camera).
+// Roughly horizontal plane (|n.y| > minUp in the camera frame).
 function ransacHorizontal(P, tol, minUp) {
   const r = rng(7), S = thin(P, 2500); let best = null, bestN = 0;
   for (let it = 0; it < 400; it++) {
@@ -149,7 +149,7 @@ function components(px, w, h) {
 }
 
 // ---------- Reconstruction ----------
-// depth : Float32Array dw*dh ; K : { fx, fy, cx, cy } sur cette grille ; rgba : image dw*dh
+// depth: Float32Array dw*dh; K: { fx, fy, cx, cy } on that grid; rgba: dw*dh image
 export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
   const { segments, labels, mw, mh } = pano, N = dw * dh, warnings = [];
   const med = median(thin(Array.from(depth), 5000));
@@ -158,7 +158,7 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     const i = y * dw + x, d = depth[i];
     seg[i] = labels[Math.min(mh - 1, ((y + .5) * mh / dh) | 0) * mw + Math.min(mw - 1, ((x + .5) * mw / dw) | 0)];
     P[i] = [(x + .5 - K.cx) / K.fx * d, -(y + .5 - K.cy) / K.fy * d, -d];
-    // Points « volants » : la profondeur saute entre deux voisins, ou l'etiquette change.
+    // Skip "flying" points, where depth jumps between neighbors.
     if (x > 1 && y > 1 && x < dw - 2 && y < dh - 2) {
       const g = Math.max(Math.abs(depth[i + 2] - depth[i - 2]), Math.abs(depth[i + 2 * dw] - depth[i - 2 * dw]));
       good[i] = g < .12 * d && (!conf || conf[i] > 1.01) ? 1 : 0;
@@ -168,18 +168,18 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
   const byKind = {}; for (let i = 0; i < N; i++) if (good[i]) (byKind[kindAt(i)] ||= []).push(i);
   const pts = k => (byKind[k] || []).map(i => P[i]);
 
-  // 1. Le sol donne la verticale.
+  // 1. The floor gives the vertical.
   let floor = null, floorY = null;
   if ((byKind.floor || []).length > N * .01) floor = ransacHorizontal(pts('floor'), .015 * med, .35);
   if (!floor) {
     const ceil = (byKind.ceiling || []).length > N * .02 && ransacHorizontal(pts('ceiling'), .02 * med, .35);
-    if (!ceil) throw new Error('Le sol n’est pas assez visible. Recule-toi ou incline la caméra vers le bas.');
-    warnings.push('Sol peu visible : verticale déduite du plafond.');
+    if (!ceil) throw new Error('Not enough floor is visible. Step back or tilt the camera down.');
+    warnings.push('Little floor visible: the vertical was taken from the ceiling.');
     floor = { n: ceil.n, d: 0 }; floorY = 'lowest';
   }
   const up = floor.n;
 
-  // 2. Direction des murs : normales horizontales, repliees a 90 degres.
+  // 2. Wall direction: horizontal normals, folded to 90 degrees.
   let ax = norm(cross(up, [0, 0, 1])), az = cross(ax, up);
   if (floorY === 'lowest') floor.d = -quantile(thin(P.filter((_, i) => good[i]), 8000).map(p => dot(up, p)), .01);
   const wallN = [], hist = new Float64Array(90);
@@ -187,7 +187,7 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     const x = i % dw, y = (i / dw) | 0; if (x < 4 || y < 4 || x >= dw - 4 || y >= dh - 4) continue;
     const a = P[i + 4], b = P[i - 4], c = P[i - 4 * dw], d = P[i + 4 * dw];
     let n = norm(cross([a[0] - b[0], a[1] - b[1], a[2] - b[2]], [c[0] - d[0], c[1] - d[1], c[2] - d[2]]));
-    if (dot(n, P[i]) > 0) n = n.map(v => -v);      // tournee vers la camera
+    if (dot(n, P[i]) > 0) n = n.map(v => -v);      // facing the camera
     if (Math.abs(dot(n, up)) > .35) continue;
     const t = Math.atan2(dot(n, az), dot(n, ax)); wallN.push([i, t]);
     hist[Math.floor(((t * 180 / Math.PI) % 90 + 90) % 90)]++;
@@ -199,16 +199,16 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     let s = 0, w = 0;
     for (const [, t] of wallN) { const e = ((t * 180 / Math.PI - peak) % 90 + 135) % 90 - 45; if (Math.abs(e) < 9) { s += e; w++; } }
     yaw = (peak + s / Math.max(1, w)) * Math.PI / 180;
-  } else warnings.push('Murs peu visibles : orientation approximative.');
+  } else warnings.push('Few walls visible: the orientation is approximate.');
   { const c = Math.cos(yaw), s = Math.sin(yaw), x = ax, z = az;
     ax = x.map((v, i) => c * v + s * z[i]); az = cross(ax, up); }
 
-  const R = new Array(N);                    // points dans le repere de la piece, sans unite
+  const R = new Array(N);                    // points in the room frame, unitless
   for (let i = 0; i < N; i++) R[i] = [dot(P[i], ax), dot(P[i], up) + floor.d, dot(P[i], az)];
   const camH = floor.d;
 
-  // 3. Un mur par direction : le pic de distance.
-  const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];           // sens « vers le mur »
+  // 3. One wall per direction: the distance peak.
+  const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];           // direction "towards the wall"
   const bucket = [[], [], [], []], axisX = ax, axisZ = az;
   for (const [i] of wallN) {
     const a = P[i + 4], b = P[i - 4], c = P[i - 4 * dw], d = P[i + 4 * dw];
@@ -227,29 +227,29 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     if (dist > .1 * med) walls.push({ k, dir: DIRS[k], dist, count: ids.length });
   });
 
-  // 4. Echelle : le modele ne donne pas de metres, on s'appuie sur des tailles usuelles.
+  // 4. Scale: the model gives no meters, so we rely on usual sizes.
   const pixelsOf = segments.map(() => []); for (let i = 0; i < N; i++) if (good[i] && seg[i] >= 0) pixelsOf[seg[i]].push(i);
   const votes = []; const vote = (why, real, raw, w) => { if (raw > 0 && isFinite(raw)) votes.push({ why, s: real / raw, w }); };
   let ceilRaw = null;
-  if ((byKind.ceiling || []).length > N * .005) { ceilRaw = median(byKind.ceiling.map(i => R[i][1])); if (ceilRaw > camH * 1.05) vote('plafond', 2.5, ceilRaw, 3); else ceilRaw = null; }
-  vote('hauteur de la caméra', 1.5, camH, 1);
+  if ((byKind.ceiling || []).length > N * .005) { ceilRaw = median(byKind.ceiling.map(i => R[i][1])); if (ceilRaw > camH * 1.05) vote('ceiling', 2.5, ceilRaw, 3); else ceilRaw = null; }
+  vote('camera height', 1.5, camH, 1);
   const openings = [];
   for (const s of segments) {
     const ids = pixelsOf[s.id]; if (ids.length < 40) continue;
     const top = quantile(ids.map(i => R[i][1]), .97);
-    if (s.kind === 'chair' && s.rect[1] > .01) vote('chaise', .88, top, 1);
-    if (s.kind === 'couch') vote('canapé', .82, top, 1);
+    if (s.kind === 'chair' && s.rect[1] > .01) vote('chair', .88, top, 1);
+    if (s.kind === 'couch') vote('sofa', .82, top, 1);
     if (s.kind === 'table') vote('table', .74, quantile(ids.map(i => R[i][1]), .75), 2);
     if (s.kind === 'door' || s.kind === 'window') {
       const o = onWall(s, walls, { labels, mw, mh, dw, dh, K, ax, az, up, camH, R, ids });
-      if (o) { openings.push(o); if (s.kind === 'door' && s.rect[1] > .01 && o.y0 < .12 * o.y1) vote('porte', 2.04, o.y1, 3); }
+      if (o) { openings.push(o); if (s.kind === 'door' && s.rect[1] > .01 && o.y0 < .12 * o.y1) vote('door', 2.04, o.y1, 3); }
     }
   }
   votes.sort((a, b) => a.s - b.s);
   let acc = 0; const tot = votes.reduce((a, v) => a + v.w, 0); let scale = votes[0].s;
   for (const v of votes) { acc += v.w; if (acc >= tot / 2) { scale = v.s; break; } }
 
-  // 5. Pieces et meubles, en metres.
+  // 5. Room and furniture, in meters.
   const M = i => [R[i][0] * scale, R[i][1] * scale, R[i][2] * scale];
   const W = walls.map(w => ({ ...w, dist: w.dist * scale }));
   const wallAt = k => W.find(w => w.k === k)?.dist;
@@ -258,7 +258,7 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     if (STRUCTURE.has(s.kind)) continue;
     let p = pixelsOf[s.id].map(M).filter(q => q[1] > .03);
     if (p.length < 60) continue;
-    // Pixels du meuble dont la hauteur mesuree est proche de h, projetes sur le plan horizontal h.
+    // Pixels of the item measured close to height h, projected onto the horizontal plane at h.
     const onPlane = h => {
       const out = [];
       for (let i = 0; i < N; i++) {
@@ -281,13 +281,13 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
     h: ceilRaw ? ceilRaw * scale : 2.5,
   };
   const colors = { floor: color(rgba, byKind.floor), wall: color(rgba, byKind.wall), ceiling: color(rgba, byKind.ceiling) };
-  // Une piece photographiee est souvent sous-exposee : on remonte l'ensemble pour que le plafond
-  // (ou le mur) soit clair, en gardant les rapports entre les couleurs.
+  // Room photos are often underexposed: brighten everything so the ceiling (or wall) looks light,
+  // keeping the ratios between colors.
   const ref = Math.max(...(colors.ceiling || [0]), ...(colors.wall || [0])), gain = ref ? clamp(228 / ref, 1, 1.5) : 1;
   const lift = c => c && c.map(v => Math.min(245, Math.round(v * gain)));
   for (const k in colors) colors[k] = lift(colors[k]); for (const o of objects) o.color = lift(o.color);
-  if (W.length < 2) warnings.push(`${W.length} mur(s) détecté(s) : les autres côtés sont supposés.`);
-  if (camH <= 0) warnings.push('Sol mal estimé.');
+  if (W.length < 2) warnings.push(`${W.length === 1 ? 'Only one wall' : 'No wall'} detected: the other sides are assumed.`);
+  if (camH <= 0) warnings.push('The floor estimate is unreliable.');
 
   return {
     version: 1, room, ceilingSeen: !!ceilRaw, colors, warnings,
@@ -298,8 +298,8 @@ export function reconstruct({ depth, conf, dw, dh, K, pano, rgba }) {
   };
 }
 
-// Porte ou fenetre : on lance un rayon par pixel du masque sur le plan du mur,
-// plus precis que la profondeur (souvent fausse sur du verre).
+// Door or window: cast one ray per mask pixel onto the wall plane,
+// more accurate than depth (often wrong on glass).
 function onWall(s, walls, { labels, mw, mh, dw, dh, K, ax, az, up, camH, R, ids }) {
   if (!walls.length) return null;
   let best = null, be = Infinity;
@@ -330,10 +330,10 @@ function rect(P, angle, q = .02) {
 function minRect(P, q = .02) {
   const S = thin(P, 1200), zero = rect(S, 0, q); let best = zero;
   for (let k = 2; k < 90; k += 2) { const r = rect(S, k * Math.PI / 180, q); if (r.area < best.area) best = r; }
-  // Les meubles sont souvent alignes sur les murs : on ne s'en ecarte que si c'est net.
+  // Furniture is usually aligned with the walls: only deviate when the gain is clear.
   return best.area > .9 * zero.area ? zero : best;
 }
-// Une face seulement est visible : si c'est trop mince, on prolonge du cote oppose a la camera.
+// Only one face is visible: if it is too thin, extend it away from the camera.
 function grow(lo, hi, [, min, max], camSide) {
   const len = hi - lo;
   if (len > max) { const m = (lo + hi) / 2; return [m - max / 2, m + max / 2]; }
@@ -351,20 +351,20 @@ function fitObject(s, p, walls, onPlane) {
   let top = quantile(p.map(q => q[1]), .98), r, rot = 0, base = 0;
 
   if (type === 'table') {
-    // Le plateau : la tranche de hauteur la plus peuplee.
+    // The tabletop: the most populated height slice.
     const h = new Float64Array(80); for (const q of p) h[clamp(Math.floor(q[1] / .04), 0, 79)]++;
     let b = 0, bv = -1; for (let i = 5; i < 79; i++) { const v = h[i - 1] + h[i] + h[i + 1]; if (v > bv) { bv = v; b = i; } }
     const tp = p.filter(q => Math.abs(q[1] - (b + .5) * .04) < .07); top = median(tp.map(q => q[1]));
-    // Une table a manger fait presque toujours 72 a 76 cm : on corrige a moitie vers cette valeur.
+    // Dining tables are almost always 72 to 76 cm high: correct halfway towards that.
     if (Math.abs(top - .74) < .12) top = (top + .74) / 2;
-    // La profondeur se tasse au loin et perd les bords : le contour projete sur le plan du plateau est plus juste.
+    // Depth gets compressed far away and loses the edges: projecting the outline onto the tabletop plane is more accurate.
     const flat = onPlane(top); r = minRect(flat.length > 60 ? flat : tp, .01);
   } else if (type === 'chair' || type === 'plant') r = minRect(p);
   else r = rect(p, 0);
 
-  const c = Math.cos(r.angle), n = Math.sin(r.angle);        // camera = origine
+  const c = Math.cos(r.angle), n = Math.sin(r.angle);        // camera = origin
   let alongA = r.a1 - r.a0 >= r.b1 - r.b0;
-  let facing = null;                                          // direction du dossier
+  let facing = null;                                          // direction of the backrest
   if (type === 'chair') {
     const hi = p.filter(q => q[1] > .62 * top), mid = p.filter(q => q[1] > .38 * top && q[1] < .58 * top);
     if (hi.length > 10 && mid.length > 10) {
@@ -375,7 +375,7 @@ function fitObject(s, p, walls, onPlane) {
   }
   if (AGAINST_WALL.has(type) || type === 'tv') {
     const gaps = walls.map(w => { const far = w.dir[0] ? (w.dir[0] > 0 ? r.a1 : -r.a0) : (w.dir[1] > 0 ? r.b1 : -r.b0); return { w, gap: w.dist - far }; }).sort((a, b) => a.gap - b.gap);
-    // Le dos va vers un mur proche ; entre deux murs proches, vers celui que longe le grand cote.
+    // The back goes to a nearby wall; between two, the one along the longer side.
     const near = gaps.filter(g => g.gap < (type === 'tv' ? .25 : .45));
     let pick = near[0];
     if (near.length > 1 && type !== 'bed') pick = near.find(g => (g.w.dir[0] === 0) === alongA) || pick;
@@ -387,7 +387,7 @@ function fitObject(s, p, walls, onPlane) {
     if (type === 'tv') base = quantile(p.map(q => q[1]), .03);
   }
   const [Sa, Sb] = alongA ? [S.w, S.d] : [S.d, S.w];
-  // Meuble adosse : on garde le contact avec le mur en ajustant la profondeur.
+  // Item against a wall: keep the contact while adjusting its depth.
   const pin = (lo, hi, lim, f, cam) => {
     if (!f || !AGAINST_WALL.has(type)) return grow(lo, hi, lim, cam);
     const L = clamp(hi - lo, lim[1], lim[2]); return f > 0 ? [hi - L, hi] : [lo, lo + L];
@@ -395,7 +395,7 @@ function fitObject(s, p, walls, onPlane) {
   [r.a0, r.a1] = pin(r.a0, r.a1, Sa, facing?.[0], 0); [r.b0, r.b1] = pin(r.b0, r.b1, Sb, facing?.[1], 0);
 
   const a = (r.a0 + r.a1) / 2, b = (r.b0 + r.b1) / 2;
-  // rot : rotation autour de y (convention three.js) ; le dos du meuble est vers -z local.
+  // rot: rotation around y (three.js convention); the back of the item faces local -z.
   rot = -r.angle;
   if (facing) rot += facing[1] < 0 ? 0 : facing[1] > 0 ? Math.PI : facing[0] < 0 ? Math.PI / 2 : -Math.PI / 2;
   else if (!alongA) rot += Math.PI / 2;
@@ -406,7 +406,7 @@ function fitObject(s, p, walls, onPlane) {
   };
 }
 
-// Deux detections du meme meuble : on garde la plus sure.
+// Two detections of the same item: keep the most confident one.
 function dedupe(list) {
   list.sort((a, b) => b.score - a.score);
   for (let i = 0; i < list.length; i++) for (let j = list.length - 1; j > i; j--) {

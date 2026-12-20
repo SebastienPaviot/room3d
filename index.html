@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>room3d : une photo, une pièce en 3D</title>
-<meta name="description" content="Transforme la photo d’une pièce en modèle 3D modifiable. Tout est calculé dans le navigateur.">
+<title>room3d: turn a photo into a 3D room</title>
+<meta name="description" content="Turns a photo of a room into an editable 3D model. Everything runs in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 10 16 4l12 6v13l-12 6L4 23z' fill='%231746d1'/%3E%3Cpath d='M16 16v13M16 16 4 10M16 16l12-6' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
-// Hébergement statique : sw.js ajoute les en-têtes qui autorisent le calcul multicœur. Un seul rechargement.
+// Static hosting: sw.js adds the headers that allow multi-core computing. Reloads only once.
 if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   const reload = () => { try { if (sessionStorage.room3dIsolated) return; sessionStorage.room3dIsolated = 1; } catch { return; } location.reload(); };
@@ -19,13 +19,13 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
 </head>
 <body data-state="empty">
 <main>
-  <section id="stage-area" aria-label="Vue de la pièce">
+  <section id="stage-area" aria-label="Room view">
     <div id="view"></div>
-    <img id="photo" alt="Photo analysée">
-    <nav id="modes" aria-label="Point de vue">
+    <img id="photo" alt="Analyzed photo">
+    <nav id="modes" aria-label="Viewpoint">
       <button type="button" data-mode="3d" aria-pressed="true">3D</button>
-      <button type="button" data-mode="plan" aria-pressed="false">Plan</button>
-      <button type="button" data-mode="photo" aria-pressed="false">Comme la photo</button>
+      <button type="button" data-mode="plan" aria-pressed="false">Top view</button>
+      <button type="button" data-mode="photo" aria-pressed="false">Photo view</button>
     </nav>
     <div id="busy" role="status" hidden><p id="stage"></p><progress id="bar" max="1"></progress></div>
   </section>
@@ -33,45 +33,45 @@ if (!crossOriginIsolated && isSecureContext && navigator.serviceWorker) {
   <aside>
     <header>
       <h1>room3d</h1>
-      <p class="intro">Prends une pièce en photo depuis un coin, sol et murs visibles. Elle devient un modèle 3D que tu peux réaménager.</p>
+      <p class="intro">Photograph a room from a corner, with the floor and walls visible. It becomes a 3D model you can rearrange.</p>
     </header>
     <div class="sources">
-      <label class="button primary mobile">Prendre une photo<input id="shot" type="file" accept="image/*" capture="environment"></label>
-      <button type="button" class="button primary desktop" id="webcam">Utiliser la webcam</button>
-      <label class="button">Importer une photo<input id="file" type="file" accept="image/*"></label>
-      <button type="button" class="button quiet" id="demo">Essayer avec la pièce d’exemple</button>
+      <label class="button primary mobile">Take a photo<input id="shot" type="file" accept="image/*" capture="environment"></label>
+      <button type="button" class="button primary desktop" id="webcam">Use the webcam</button>
+      <label class="button">Import a photo<input id="file" type="file" accept="image/*"></label>
+      <button type="button" class="button quiet" id="demo">Try the sample room</button>
     </div>
     <p id="error" role="alert" hidden></p>
-    <p class="private">La photo reste sur ton appareil. Au premier essai, la page télécharge environ 145 Mo de modèles et d’outils.</p>
+    <p class="private">Your photo stays on your device. The first time, the page downloads about 145 MB of models and tools.</p>
 
     <div id="result">
       <p id="dims"></p><p id="area"></p>
       <p id="warn" hidden></p>
 
       <form id="scale">
-        <h2>Corriger l’échelle</h2>
-        <p>Les dimensions sont estimées. Donne une vraie mesure, tout le reste s’ajuste.</p>
-        <label for="ref">Mesure connue</label><select id="ref"></select>
-        <div class="row"><label for="real" class="sr">Valeur en centimètres</label><input id="real" type="number" min="10" max="2000" inputmode="numeric" required><span>cm</span><button class="button">Appliquer</button></div>
+        <h2>Correct the scale</h2>
+        <p>Dimensions are estimated. Enter one real measurement and everything else adjusts.</p>
+        <label for="ref">Known measurement</label><select id="ref"></select>
+        <div class="row"><label for="real" class="sr">Value in centimeters</label><input id="real" type="number" min="10" max="2000" inputmode="numeric" required><span>cm</span><button class="button">Apply</button></div>
       </form>
 
-      <h2>Meubles</h2>
+      <h2>Furniture</h2>
       <ul id="list"></ul>
       <fieldset id="edit" hidden>
-        <legend>Meuble sélectionné</legend>
+        <legend>Selected item</legend>
         <label>Type <select id="e-type"></select></label>
-        <div class="three"><label>Largeur <input id="e-w" type="number" min="2" max="900"></label><label>Profondeur <input id="e-d" type="number" min="2" max="900"></label><label>Hauteur <input id="e-h" type="number" min="2" max="400"></label></div>
+        <div class="three"><label>Width <input id="e-w" type="number" min="2" max="900"></label><label>Depth <input id="e-d" type="number" min="2" max="900"></label><label>Height <input id="e-h" type="number" min="2" max="400"></label></div>
         <label>Rotation <input id="e-rot" type="range" min="-180" max="180" step="5"></label>
-        <button type="button" class="button quiet" id="e-del">Supprimer ce meuble</button>
+        <button type="button" class="button quiet" id="e-del">Delete this item</button>
       </fieldset>
-      <label class="add">Ajouter un meuble <select id="add"><option value="">Choisir…</option></select></label>
+      <label class="add">Add an item <select id="add"><option value="">Choose…</option></select></label>
 
-      <h2>Exporter</h2>
-      <div class="row"><button type="button" class="button" id="glb">Modèle .glb</button><button type="button" class="button" id="png">Image .png</button></div>
+      <h2>Export</h2>
+      <div class="row"><button type="button" class="button" id="glb">.glb model</button><button type="button" class="button" id="png">.png image</button></div>
     </div>
   </aside>
 </main>
-<dialog id="cam"><video id="video" autoplay playsinline muted></video><div class="row"><button type="button" class="button primary" id="snap">Prendre la photo</button><button type="button" class="button" id="cancel">Annuler</button></div></dialog>
+<dialog id="cam"><video id="video" autoplay playsinline muted></video><div class="row"><button type="button" class="button primary" id="snap">Take the photo</button><button type="button" class="button" id="cancel">Cancel</button></div></dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

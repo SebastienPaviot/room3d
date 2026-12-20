@@ -1,4 +1,4 @@
-// Calculs lourds hors de l'interface : modeles d'IA puis reconstruction.
+// Heavy work off the UI thread: AI models, then reconstruction.
 import * as ort from '../vendor/ort/ort.webgpu.min.mjs';
 import { panoptic, reconstruct } from './recon.js';
 
@@ -18,12 +18,12 @@ async function fetchModel({ url, size }, label) {
   const hit = await cache?.match(url);
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Modèle introuvable (${res.status}) : ${url.split('/').pop()}`);
+  if (!res.ok) throw new Error(`Model not found (${res.status}): ${url.split('/').pop()}`);
   const total = +res.headers.get('content-length') || size, parts = []; let got = 0;
   const reader = res.body.getReader();
   for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; say(label, Math.min(1, got / total)); }
   const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
-  await cache?.put(url, new Response(all)).catch(() => {});     // quota plein : tant pis
+  await cache?.put(url, new Response(all)).catch(() => {});     // storage quota reached: carry on
   return all;
 }
 
@@ -31,12 +31,12 @@ const sessions = {};
 async function session(name, label, preferGpu) {
   if (sessions[name]) return sessions[name];
   const bytes = await fetchModel(MODELS[name], label);
-  say(`${label} : préparation`, null);
+  say(`${label}: getting ready`, null);
   if (preferGpu && navigator.gpu) {
     const ad = await navigator.gpu.requestAdapter().catch(() => null);
     if (ad?.features.has('shader-f16')) {
       try { return sessions[name] = { s: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] }), ep: 'webgpu' }; }
-      catch (e) { console.warn('WebGPU indisponible pour', name, e); }
+      catch (e) { console.warn('WebGPU unavailable for', name, e); }
     }
   }
   return sessions[name] = { s: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }), ep: 'wasm' };
@@ -47,7 +47,7 @@ async function run(name, label, preferGpu, feeds) {
   try { return { out: await x.s.run(feeds), ep: x.ep }; }
   catch (e) {
     if (x.ep !== 'webgpu') throw e;
-    console.warn('Échec WebGPU, reprise sur le processeur', e);
+    console.warn('WebGPU failed, retrying on the CPU', e);
     await x.s.release().catch(() => {}); delete sessions[name];
     x = await session(name, label, false); say(label, null);
     return { out: await x.s.run(feeds), ep: x.ep };
@@ -65,13 +65,13 @@ function tensor(rgba, w, h, dims) {
   return new ort.Tensor('float32', t, dims);
 }
 
-async function analyse(bitmap) {
+async function analyze(bitmap) {
   const W = bitmap.width, H = bitmap.height, time = {}; let t = performance.now();
   const lap = k => { time[k] = Math.round(performance.now() - t); t = performance.now(); };
 
   let k = Math.min(720 / Math.min(W, H), 1333 / Math.max(W, H));
   const sw = Math.round(W * k), sh = Math.round(H * k);
-  const seg = await run('seg', 'Reconnaissance des objets', true, {
+  const seg = await run('seg', 'Recognizing objects', true, {
     pixel_values: tensor(pixels(bitmap, sw, sh), sw, sh, [1, 3, sh, sw]),
     pixel_mask: new ort.Tensor('int64', new BigInt64Array(64 * 64).fill(1n), [1, 64, 64]),
   });
@@ -81,11 +81,11 @@ async function analyse(bitmap) {
 
   k = 504 / Math.max(W, H);
   const dw = Math.round(W * k / 14) * 14, dh = Math.round(H * k / 14) * 14, rgba = pixels(bitmap, dw, dh);
-  const dep = await run('depth', 'Estimation de la profondeur', false, { pixel_values: tensor(rgba, dw, dh, [1, 1, 3, dh, dw]) });
+  const dep = await run('depth', 'Estimating depth', false, { pixel_values: tensor(rgba, dw, dh, [1, 1, 3, dh, dw]) });
   const Ki = dep.out.intrinsics.data, K = { fx: Ki[0], fy: Ki[4], cx: Ki[2], cy: Ki[5] };
-  lap('profondeur');
+  lap('depth');
 
-  say('Construction de la pièce', null);
+  say('Building the room', null);
   const scene = reconstruct({ depth: dep.out.predicted_depth.data, conf: dep.out.confidence.data, dw, dh, K, pano, rgba });
   scene.camera.vfov = 2 * Math.atan(dh / 2 / K.fy) * 180 / Math.PI; scene.camera.aspect = W / H;
   lap('reconstruction');
@@ -94,7 +94,7 @@ async function analyse(bitmap) {
 }
 
 self.onmessage = async ({ data }) => {
-  try { postMessage({ type: 'done', id: data.id, scene: await analyse(data.bitmap) }); }
+  try { postMessage({ type: 'done', id: data.id, scene: await analyze(data.bitmap) }); }
   catch (e) { console.error(e); postMessage({ type: 'error', id: data.id, message: e.message || String(e) }); }
   finally { data.bitmap.close?.(); }
 };

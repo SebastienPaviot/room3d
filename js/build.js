@@ -1,4 +1,4 @@
-// Description de la piece -> objets Three.js (meubles generiques, dos vers -z).
+// Room description -> Three.js objects (generic furniture, back towards -z).
 import * as THREE from 'three';
 
 const mat = (rgb, rough = .8) => {
@@ -56,20 +56,20 @@ export function furniture(o) {
   g.position.set(o.x, o.y || 0, o.z); g.rotation.y = o.rot; g.userData.item = o; return g;
 }
 
-// Murs a une seule face, tournee vers l'interieur : de l'exterieur on voit a travers.
+// Single-sided walls facing inwards: from outside you can see through them.
 export function shell(s) {
-  const g = new THREE.Group(); g.name = 'piece'; const { x0, x1, z0, z1, h } = s.room, W = x1 - x0, D = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(s.colors.floor, .7)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; floor.name = 'sol'; g.add(floor);
+  const g = new THREE.Group(); g.name = 'room'; const { x0, x1, z0, z1, h } = s.room, W = x1 - x0, D = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(s.colors.floor, .7)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; floor.name = 'floor'; g.add(floor);
   const wm = mat(s.colors.wall, .95), ghost = wm.clone(); ghost.transparent = true; ghost.opacity = .28;
   const side = { x1: [x1, cz, -Math.PI / 2, D], x0: [x0, cz, Math.PI / 2, D], z1: [cx, z1, Math.PI, W], z0: [cx, z0, 0, W] };
   for (const w of s.walls) {
     const [x, z, r, len] = side[w.side];
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, h), w.seen ? wm : ghost); m.position.set(x, h / 2, z); m.rotation.y = r; m.receiveShadow = true; m.name = w.seen ? 'mur' : 'mur suppose'; g.add(m);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, h), w.seen ? wm : ghost); m.position.set(x, h / 2, z); m.rotation.y = r; m.receiveShadow = true; m.name = w.seen ? 'wall' : 'assumed wall'; g.add(m);
   }
   for (const o of s.openings) {
     const [x, z, r] = side[o.side], alongX = o.side[0] === 'z', n = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), r);
     const lo = alongX ? x0 : z0, hi = alongX ? x1 : z1, a0 = Math.max(lo, o.a0), a1 = Math.min(hi, o.a1), y1 = Math.min(h, o.y1); if (a1 - a0 < .15) continue;
-    const q = new THREE.Group(); q.name = o.type === 'door' ? 'porte' : 'fenetre';
+    const q = new THREE.Group(); q.name = o.type;
     const w = a1 - a0, H = y1 - o.y0, a = (a0 + a1) / 2; q.position.set(alongX ? a : x, o.y0 + H / 2, alongX ? z : a).addScaledVector(n, .02); q.rotation.y = r;
     const white = new THREE.MeshStandardMaterial({ color: '#f5f6f6', roughness: .6 });
     if (o.type === 'door') { box(q, mat(o.color), w, H, .04, 0, 0, 0); const k = mat([60, 60, 62], .3); box(q, k, .1, .02, .05, w / 2 - .12, 1.02 - H / 2 - o.y0, .04); }
